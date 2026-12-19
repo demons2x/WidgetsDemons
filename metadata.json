@@ -1,0 +1,6 @@
+{
+  "name": "Demons Custom",
+  "description": "Futuristic HUD Android home screen widget and telemetry dashboard with flip clock, Vietnamese lunar calendar, live weather, battery, temperature, RAM waveform, and storage gauges.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

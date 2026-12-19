@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="weather_anim"
+        path="weather_anim/" />
+    <files-path
+        name="hud_widget_render"
+        path="hud_widget_render/" />
+    <cache-path
+        name="apk_updates"
+        path="apk_updates/" />
+</paths>

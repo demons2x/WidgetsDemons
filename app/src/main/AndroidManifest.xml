@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_TIMERS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_WEATHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="weather" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="dynact" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.coloros.alarmclock" />
+        <package android:name="com.oplus.alarmclock" />
+        <package android:name="com.oneplus.deskclock" />
+        <package android:name="com.vivo.alarmclock" />
+        <package android:name="com.bbk.alarmclock" />
+        <package android:name="com.android.BBKClock" />
+        <package android:name="com.asus.deskclock" />
+        <package android:name="com.htc.android.worldclock" />
+        <package android:name="com.zui.deskclock" />
+        <package android:name="com.lenovo.deskclock" />
+        <package android:name="com.sonyericsson.organizer" />
+        <package android:name="com.transsion.deskclock" />
+        <package android:name="com.miui.clock" />
+        <package android:name="com.hihonor.deskclock" />
+        <package android:name="com.huawei.deskclock" />
+        <package android:name="com.android.alarmclock" />
+        <package android:name="com.google.android.apps.weather" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.sec.android.daemonapp" />
+        <package android:name="com.miui.weather2" />
+        <package android:name="com.coloros.weather2" />
+        <package android:name="com.coloros.weather" />
+        <package android:name="com.oplus.weather" />
+        <package android:name="com.heytap.weather" />
+        <package android:name="com.oneplus.weather" />
+        <package android:name="com.vivo.weather" />
+        <package android:name="com.asus.weathertime" />
+        <package android:name="com.htc.Weather" />
+        <package android:name="com.huawei.android.totemweather" />
+        <package android:name="com.hihonor.android.totemweather" />
+        <package android:name="com.sonyericsson.weather" />
+        <package android:name="com.sonymobile.weather" />
+        <package android:name="com.motorola.timeweatherwidget" />
+        <package android:name="com.nothing.weather" />
+        <package android:name="com.transsion.weather" />
+        <package android:name="com.lge.sizechangable.weather" />
+        <package android:name="org.breezyweather" />
+        <package android:name="com.accuweather.android" />
+        <package android:name="com.weather.Weather" />
+        <provider android:authorities="com.hihonor.android.totemweather.provider" />
+        <provider android:authorities="com.hihonor.android.totemweather.WeatherProvider" />
+        <provider android:authorities="com.hihonor.android.totemweather" />
+        <provider android:authorities="com.huawei.android.totemweather.provider" />
+        <provider android:authorities="com.huawei.android.totemweather" />
+    </queries>
+
+    <application
+        android:name=".HudApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MyApplication">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".WidgetShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <receiver
+            android:name=".widget.WidgetClockSyncReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.ACTION_SHARED_WIDGET_CLOCK_SYNC" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <action android:name="android.os.action.POWER_SAVE_MODE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.SystemHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/system_hud_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HtcFlipWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_htc_flip_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_htc_flip_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HexHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_hex_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_HEX_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hex_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CapsuleHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_capsule_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_CAPSULE_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_capsule_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SplitHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_split_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_SPLIT_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_split_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SCurveHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_s_curve_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_S_CURVE_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_s_curve_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.RingGridHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_ring_grid_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_RING_GRID_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ring_grid_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BevelHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_bevel_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_BEVEL_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bevel_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CircuitArchHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_circuit_arch_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_CIRCUIT_ARCH_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_circuit_arch_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.OrbGlassHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_orb_glass_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_ORB_GLASS_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_orb_glass_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BentoHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_bento_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_BENTO_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bento_hud_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PanelPillHudWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_panel_pill_hud_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.ACTION_PANEL_PILL_HUD_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_panel_pill_hud_info" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.widgetfileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/widget_file_paths" />
+        </provider>
+    </application>
+
+</manifest>
