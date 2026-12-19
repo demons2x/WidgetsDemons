@@ -55,7 +55,12 @@ object ConditionalRenderingEngine {
         val layoutKey: String
     ) {
         companion object {
-            fun from(state: HudTelemetryState, aspectRatio: Float, hasAnimOverlay: Boolean = false): WidgetStateSnapshot {
+            fun from(
+                state: HudTelemetryState,
+                aspectRatio: Float,
+                hasAnimOverlay: Boolean = false,
+                honorGlassActive: Boolean = false
+            ): WidgetStateSnapshot {
                 return WidgetStateSnapshot(
                     hourText = state.hourText,
                     minuteText = state.minuteText,
@@ -70,7 +75,7 @@ object ConditionalRenderingEngine {
                     thermalKey = "${(state.batteryTempC * 10f).roundToInt()}|${state.batteryTempAvailable}",
                     ramKey = "${state.ramUsedPercent}|${state.ramAvailable}|${(state.ramUsedGb * 10f).roundToInt()}",
                     storageKey = "${state.storageUsedPercent}|${state.storageAvailable}|${(state.storageUsedGb * 10f).roundToInt()}",
-                    settingsKey = "${state.themeMode.name}|${(state.panelOpacity * 100f).roundToInt()}|${state.customization.clockStyle.name}|${state.customization.accentColorArgb}|${state.customization.backgroundTintArgb}|${(state.customization.fontScale * 100f).roundToInt()}|${(state.customization.spacingScale * 100f).roundToInt()}|${state.customization.showLunarDate}|${state.customization.showWeatherSection}|${state.customization.showBatteryTab}|${state.customization.showTempTab}|${state.customization.showRamTab}|${state.customization.showStorageTab}|$hasAnimOverlay",
+                    settingsKey = "${state.themeMode.name}|${(state.panelOpacity * 100f).roundToInt()}|${state.customization.clockStyle.name}|${state.customization.accentColorArgb}|${state.customization.backgroundTintArgb}|${(state.customization.fontScale * 100f).roundToInt()}|${(state.customization.spacingScale * 100f).roundToInt()}|${state.customization.showLunarDate}|${state.customization.showWeatherSection}|${state.customization.showBatteryTab}|${state.customization.showTempTab}|${state.customization.showRamTab}|${state.customization.showStorageTab}|$hasAnimOverlay|hg=$honorGlassActive",
                     layoutKey = "${(aspectRatio * 100f).roundToInt()}"
                 )
             }

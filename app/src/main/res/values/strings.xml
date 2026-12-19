@@ -35,4 +35,9 @@
     <string name="widget_bento_hud_desc">Widget 5×2 lưới Bento kính lỏng với thẻ đồng hồ lớn bên trái, thẻ thời tiết động phía trên phải và 4 thẻ vòng tròn Pin, Nhiệt độ, RAM, Bộ nhớ.</string>
     <string name="widget_panel_pill_hud_name">Panel Pill HUD 5×2</string>
     <string name="widget_panel_pill_hud_desc">Widget 5×2 khung kính lỏng hợp nhất với đồng hồ lớn, nút cập nhật bên trái, thẻ thời tiết động và 4 thanh tiến trình Pin, Nhiệt độ, RAM, Bộ nhớ.</string>
+    <string name="honor_glass_title">Chế độ Honor (Kính nền thật)</string>
+    <string name="honor_glass_desc">Để launcher Honor tự vẽ nền kính mờ thật (backdrop blur) thay cho nền kính giả tự vẽ trong app. Chỉ có hiệu lực trên máy Honor; xem trước trong app và bộ chọn widget giữ nguyên giao diện thường.</string>
+    <string name="honor_glass_device_supported">Thiết bị hiện tại được nhận diện là HONOR.</string>
+    <string name="honor_glass_device_unsupported">Thiết bị hiện tại không phải HONOR — công tắc vẫn được lưu nhưng không đổi giao diện widget trên máy này.</string>
+    <string name="honor_glass_note">Lưu ý: thẻ card_background_layer là suy luận từ Widget Pro, chưa kiểm chứng trên firmware Honor thực tế. Hãy gỡ rồi thêm lại widget sau khi bật/tắt nếu launcher không tự làm mới layout.</string>
 </resources>

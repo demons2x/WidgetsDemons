@@ -289,11 +289,14 @@ fun SettingsScreen(
     isDownloadingAppUpdate: Boolean = false,
     appUpdateDownloadProgress: Int = 0,
     hasDownloadedUpdateApk: Boolean = false,
+    honorLauncherGlass: Boolean = false,
+    isHonorDevice: Boolean = false,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggle24Hour: (Boolean) -> Unit,
     onToggleFahrenheit: (Boolean) -> Unit,
     onWindUnitChange: (WindSpeedUnit) -> Unit,
     onAutoRefreshIntervalChange: (Int) -> Unit,
+    onToggleHonorLauncherGlass: (Boolean) -> Unit = {},
     onGithubUpdateRepoChange: (String) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
     onDownloadAndInstallUpdate: (String) -> Unit = {},
@@ -391,6 +394,52 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Đồng hồ dùng một lịch chung tiết kiệm pin khi bật màn hình (không đánh thức máy khi tắt màn hình).",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.glassTextSecondary
+            )
+        }
+
+        // Honor Launcher Glass Mode (experimental)
+        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.glassTextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.glassTextSecondary
+                    )
+                }
+                Switch(
+                    checked = honorLauncherGlass,
+                    onCheckedChange = onToggleHonorLauncherGlass,
+                    modifier = Modifier.testTag("honor_launcher_glass_switch")
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = androidx.compose.ui.res.stringResource(
+                    if (isHonorDevice) {
+                        com.example.R.string.honor_glass_device_supported
+                    } else {
+                        com.example.R.string.honor_glass_device_unsupported
+                    }
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isHonorDevice) tokens.accentGreen else tokens.glassTextSecondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )

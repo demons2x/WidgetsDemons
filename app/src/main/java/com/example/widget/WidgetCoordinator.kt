@@ -202,8 +202,9 @@ object WidgetCoordinator {
             }.getOrElse { HudPreferencesRepository(appCtx).buildInstantLocalState() }
         }
 
+        val honorActive = HonorGlassMode.isActive(appCtx)
         val aspect = resolveTargetAspect(appCtx, manager, ids, defaultAspect = 2.05f)
-        val signature = buildPresetSignature(preset, state, aspect)
+        val signature = buildPresetSignature(preset, state, aspect, honorActive)
         val idsKey = ids.joinToString(",")
         val idsChanged = lastPresetIdsKeys[preset] != idsKey
         val epochMinute = ClockRedrawGuard.epochMinute(System.currentTimeMillis())
@@ -211,7 +212,8 @@ object WidgetCoordinator {
         val snapshot = ConditionalRenderingEngine.WidgetStateSnapshot.from(
             state = state,
             aspectRatio = aspect,
-            hasAnimOverlay = false
+            hasAnimOverlay = false,
+            honorGlassActive = honorActive
         )
         val decision = ConditionalRenderingEngine.evaluateSnapshotUpdate(
             surfaceId = surfaceId,
@@ -241,7 +243,8 @@ object WidgetCoordinator {
     private fun buildPresetSignature(
         preset: WidgetPresetStyle,
         state: HudTelemetryState,
-        aspect: Float
+        aspect: Float,
+        honorGlassActive: Boolean
     ): String {
         return buildString(120) {
             append(preset.name).append('|')
@@ -288,7 +291,8 @@ object WidgetCoordinator {
             append(state.customization.showTempTab).append('|')
             append(state.customization.showRamTab).append('|')
             append(state.customization.showStorageTab).append('|')
-            append((aspect * 100f).roundToInt())
+            append((aspect * 100f).roundToInt()).append('|')
+            append("hg=").append(honorGlassActive)
         }
     }
 
@@ -389,7 +393,8 @@ object WidgetCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val layoutRes = R.layout.widget_style_simple
+        val honorActive = HonorGlassMode.isActive(appContext)
+        val layoutRes = HonorGlassMode.resolveLayoutRes(appContext, R.layout.widget_style_simple, appOnly = false)
         val weatherActive = state.customization.showWeatherSection
 
         return RemoteViews(appContext.packageName, layoutRes).apply {
@@ -398,13 +403,15 @@ object WidgetCoordinator {
             } else {
                 val safeW = 640
                 val safeH = (safeW / targetAspect.coerceIn(1.35f, 2.95f)).roundToInt().coerceIn(220, 420)
-                val bmp = PresetWidgetRenderer.renderPresetBitmap(
-                    context = appContext,
-                    state = state,
-                    preset = preset,
-                    widthPx = safeW,
-                    heightPx = safeH
-                )
+                val bmp = HonorGlassMode.withOuterGlassSuppressed(honorActive) {
+                    PresetWidgetRenderer.renderPresetBitmap(
+                        context = appContext,
+                        state = state,
+                        preset = preset,
+                        widthPx = safeW,
+                        heightPx = safeH
+                    )
+                }
                 setImageViewBitmap(R.id.style_widget_image, bmp)
             }
             setOnClickPendingIntent(R.id.style_widget_root, openPending)
@@ -431,13 +438,15 @@ object WidgetCoordinator {
             val widthPx = (shortEdge * 1.40f).roundToInt().coerceIn(1240, 2048)
             val heightPx = (widthPx / safeAspect).roundToInt().coerceIn(540, 1020)
 
-            val bitmap = PresetWidgetRenderer.renderPresetBitmap(
-                context = appContext,
-                state = state,
-                preset = preset,
-                widthPx = widthPx,
-                heightPx = heightPx
-            )
+            val bitmap = HonorGlassMode.withOuterGlassSuppressed(HonorGlassMode.isActive(appContext)) {
+                PresetWidgetRenderer.renderPresetBitmap(
+                    context = appContext,
+                    state = state,
+                    preset = preset,
+                    widthPx = widthPx,
+                    heightPx = heightPx
+                )
+            }
             val dir = File(appContext.filesDir, HUD_RENDER_DIR).apply { mkdirs() }
             val prefix = "preset_${preset.name.lowercase()}_"
             val seq = seqCounter.incrementAndGet()

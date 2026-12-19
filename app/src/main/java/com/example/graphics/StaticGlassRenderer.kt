@@ -66,6 +66,7 @@ object StaticGlassRenderer {
         isOuterShell: Boolean = false
     ) {
         if (bounds.isEmpty) return
+        if (isOuterShell && com.example.widget.HonorGlassMode.isOuterGlassSuppressed()) return
         val scratch = MemoryManagementEngine.acquireScratch()
         val fillPaint = scratch.fillPaint
         val borderPaint = scratch.strokePaint

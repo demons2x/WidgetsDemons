@@ -398,6 +398,8 @@ internal class ComboHudWidgetHost(
         } else {
             null
         }
+        val honorActive = HonorGlassMode.isActive(appContext)
+        val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
         val useAnimatedFlipper = animUris != null && animUris.size == ANIM_FRAME_IDS.size
         val fallbackBitmap = if (renderedImageUri == null) {
             val (renderW, renderH) = resolveRenderSize(targetAspect)
@@ -407,7 +409,8 @@ internal class ComboHudWidgetHost(
                 widthPx = renderW,
                 heightPx = renderH,
                 includeWeatherInBase = !useAnimatedFlipper,
-                clockFlipProgress = clockFlipProgress
+                clockFlipProgress = clockFlipProgress,
+                suppressOuterGlass = honorActive
             )
         } else {
             null
@@ -457,7 +460,7 @@ internal class ComboHudWidgetHost(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return RemoteViews(appContext.packageName, layoutResId).apply {
+        return RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
             if (renderedImageUri != null) {
                 setImageViewUri(R.id.hud_widget_image, renderedImageUri)
             } else if (fallbackBitmap != null) {
@@ -497,9 +500,10 @@ internal class ComboHudWidgetHost(
         widthPx: Int,
         heightPx: Int,
         includeWeatherInBase: Boolean,
-        clockFlipProgress: Float
-    ): Bitmap {
-        return when (preset) {
+        clockFlipProgress: Float,
+        suppressOuterGlass: Boolean = false
+    ): Bitmap = HonorGlassMode.withOuterGlassSuppressed(suppressOuterGlass) {
+        when (preset) {
             WidgetPresetStyle.HEX_GLASS_5X2 -> HexHudWidgetRenderer.renderBitmap(
                 context = context,
                 state = state,
@@ -606,7 +610,8 @@ internal class ComboHudWidgetHost(
                 widthPx = widthPx,
                 heightPx = heightPx,
                 includeWeatherInBase = includeWeatherInBase,
-                clockFlipProgress = clockFlipProgress
+                clockFlipProgress = clockFlipProgress,
+                suppressOuterGlass = HonorGlassMode.isActive(appContext)
             )
             val dir = File(appContext.filesDir, HUD_RENDER_DIR).apply { mkdirs() }
             val seq = renderSeq.incrementAndGet()
@@ -643,8 +648,9 @@ internal class ComboHudWidgetHost(
         requireFullUpdate: Boolean,
         widgetDispatcher: ((IntArray, RemoteViews) -> Unit)? = null
     ) {
+        val honorActive = HonorGlassMode.isActive(appContext)
         val currentIdsKey = appWidgetIds.joinToString(",")
-        val currentFlipperKey = buildFlipperKey(state, animUris, targetAspect)
+        val currentFlipperKey = buildFlipperKey(state, animUris, targetAspect, honorActive)
         val useAnimatedFlipper = animUris != null && animUris.size == ANIM_FRAME_IDS.size
         val highResUri = if (clockFlipProgress >= 0.99f) {
             withContext(Dispatchers.Default) {
@@ -665,9 +671,10 @@ internal class ComboHudWidgetHost(
             lastBoundFlipperKey == currentFlipperKey
 
         if (canPartialUpdate) {
+            val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
             var fallbackBitmap: Bitmap? = null
             try {
-                val partialViews = RemoteViews(appContext.packageName, layoutResId).apply {
+                val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
                     if (highResUri != null) {
                         setImageViewUri(R.id.hud_widget_image, highResUri)
                     } else {
@@ -678,7 +685,8 @@ internal class ComboHudWidgetHost(
                             widthPx = renderW,
                             heightPx = renderH,
                             includeWeatherInBase = !useAnimatedFlipper,
-                            clockFlipProgress = clockFlipProgress
+                            clockFlipProgress = clockFlipProgress,
+                            suppressOuterGlass = honorActive
                         )
                         fallbackBitmap = bitmap
                         setImageViewBitmap(R.id.hud_widget_image, bitmap)
@@ -814,15 +822,17 @@ internal class ComboHudWidgetHost(
             }
         }
 
+        val honorActive = HonorGlassMode.isActive(appContext)
         val epochMinute = ClockRedrawGuard.epochMinute(nowMillis)
-        val sig = stateSignature(state, hasAnimOverlay = animUris != null, targetAspect = targetAspect)
+        val sig = stateSignature(state, hasAnimOverlay = animUris != null, targetAspect = targetAspect, honorGlassActive = honorActive)
         val currentIdsKey = appWidgetIds.joinToString(",")
         val idsChanged = lastBoundIdsKey != currentIdsKey
         val surfaceId = "widget_${preset.name}"
         val snapshot = com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot.from(
             state = state,
             aspectRatio = targetAspect,
-            hasAnimOverlay = animUris != null
+            hasAnimOverlay = animUris != null,
+            honorGlassActive = honorActive
         )
         val updateDecision = com.example.graphics.ConditionalRenderingEngine.evaluateSnapshotUpdate(
             surfaceId = surfaceId,
@@ -862,20 +872,22 @@ internal class ComboHudWidgetHost(
     private fun buildFlipperKey(
         state: HudTelemetryState,
         animUris: List<Uri>?,
-        targetAspect: Float
+        targetAspect: Float,
+        honorGlassActive: Boolean
     ): String {
         val uriTag = if (animUris != null && animUris.size == ANIM_FRAME_IDS.size) {
             animUris.firstOrNull()?.toString().orEmpty()
         } else {
             "static"
         }
-        return "${preset.name}|${state.weatherEffect.name}|${state.isDay}|${(targetAspect * 100f).roundToInt()}|$uriTag"
+        return "${preset.name}|${state.weatherEffect.name}|${state.isDay}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|$uriTag"
     }
 
     private fun stateSignature(
         state: HudTelemetryState,
         hasAnimOverlay: Boolean,
-        targetAspect: Float
+        targetAspect: Float,
+        honorGlassActive: Boolean
     ): String {
         return buildString(120) {
             append(preset.name).append('|')
@@ -925,7 +937,8 @@ internal class ComboHudWidgetHost(
             append(state.customization.showStorageTab).append('|')
             append(state.customization.enableWidgetWeatherAnimation).append('|')
             append((targetAspect * 100f).roundToInt()).append('|')
-            append(hasAnimOverlay)
+            append(hasAnimOverlay).append('|')
+            append("hg=").append(honorGlassActive)
         }
     }
 

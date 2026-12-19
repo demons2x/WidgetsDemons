@@ -29,6 +29,7 @@ import com.example.system.SystemMonitorEngine
 import com.example.util.DeviceAppLauncher
 import com.example.util.VietnameseLunarCalendar
 import com.example.weather.HtcWeatherAssets
+import com.example.widget.HonorGlassMode
 import com.example.widget.SystemHudWidgetProvider
 import com.example.widget.WidgetCoordinator
 import com.example.widget.WidgetScheduleManager
@@ -65,7 +66,9 @@ data class HudDashboardUiState(
     val appUpdateResult: AppUpdateCheckResult? = null,
     val isDownloadingAppUpdate: Boolean = false,
     val appUpdateDownloadProgress: Int = 0,
-    val downloadedUpdateApkPath: String? = null
+    val downloadedUpdateApkPath: String? = null,
+    val honorLauncherGlass: Boolean = false,
+    val isHonorDevice: Boolean = false
 )
 
 class HudViewModel(application: Application) : AndroidViewModel(application) {
@@ -103,7 +106,11 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
             isDay = isDayNow,
             weatherEffect = if (isDayNow) WeatherEffectType.PARTLY_CLOUDY else WeatherEffectType.NIGHT_SKY
         )
-        _uiState.value = HudDashboardUiState(hudState = initialClockState)
+        _uiState.value = HudDashboardUiState(
+            hudState = initialClockState,
+            honorLauncherGlass = HonorGlassMode.isEnabled(application),
+            isHonorDevice = HonorGlassMode.isHonorDeviceNow()
+        )
 
         observeSettings()
         observeSystemTelemetry()
@@ -761,6 +768,30 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             repo.setThemeMode(mode)
+        }
+    }
+
+    fun setHonorLauncherGlass(enabled: Boolean) {
+        val appCtx = getApplication<Application>()
+        HonorGlassMode.setEnabled(appCtx, enabled)
+        val isHonor = HonorGlassMode.isHonorDeviceNow()
+        _uiState.update {
+            it.copy(
+                honorLauncherGlass = enabled,
+                isHonorDevice = isHonor,
+                statusMessage = when {
+                    enabled && isHonor -> "Đã bật Chế độ Honor và gửi cập nhật lại tất cả widget. Nếu chưa thấy thay đổi, hãy gỡ rồi thêm lại widget."
+                    enabled && !isHonor -> "Đã lưu Chế độ Honor (Tắt tự động vì thiết bị hiện tại không phải HONOR)."
+                    else -> "Đã tắt Chế độ Honor và khôi phục nền kính thường cho tất cả widget."
+                }
+            )
+        }
+        viewModelScope.launch {
+            WidgetUpdateScheduler.requestWidgetUpdateNow(
+                context = appCtx,
+                forceWeatherRefresh = false,
+                allowNetworkWeatherFetch = false
+            )
         }
     }
 
