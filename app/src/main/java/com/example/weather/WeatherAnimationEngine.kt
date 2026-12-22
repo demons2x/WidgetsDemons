@@ -2,7 +2,10 @@ package com.example.weather
 
 import com.example.graphics.MemoryManagementEngine
 
+import android.content.Context
+import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -15,6 +18,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.example.model.WeatherEffectType
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -35,6 +39,15 @@ object WeatherAnimationEngine {
     private const val MOTE_COUNT = 18
     private const val RAIN_COUNT = 76
     private const val SNOW_COUNT = 46
+    private const val WEATHER_ICON_BASE_WIDTH = 212f
+    private const val WEATHER_ICON_HEIGHT_RATIO = 0.936f
+    private const val HWI_DIR = "hwi"
+    private const val HWI_META_FILE = "hwi/meta.csv"
+
+    private data class HwiMeta(val x: Float, val y: Float, val w: Float, val h: Float)
+
+    @Volatile
+    private var cachedHwiMeta: Map<Int, HwiMeta>? = null
 
     // Pre-allocated deterministic particle arrays (zero per-frame GC allocation)
     private val starX = FloatArray(STAR_COUNT)
@@ -303,7 +316,9 @@ object WeatherAnimationEngine {
         isDay: Boolean,
         animTimeSec: Float,
         scaleMultiplier: Float = 1.92f,
-        drawEffects: Boolean = true
+        drawEffects: Boolean = true,
+        wmoCode: Int? = null,
+        context: Context? = null
     ) {
         val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
         drawUnifiedWeatherIconScene(
@@ -316,7 +331,10 @@ object WeatherAnimationEngine {
             animProgress = if (drawEffects) animTimeSec else 0f,
             isSeamlessLoop = false,
             scaleMultiplier = scaleMultiplier,
-            drawEffects = drawEffects
+            drawEffects = drawEffects,
+            wmoCode = wmoCode,
+            context = context,
+            useHwiFrames = false
         )
     }
 
@@ -488,6 +506,89 @@ object WeatherAnimationEngine {
 
     // ==================== 3D SPRITE COMPOSITION HELPERS ====================
 
+    private fun loadHwiMeta(assets: AssetManager): Map<Int, HwiMeta> {
+        cachedHwiMeta?.let { return it }
+        synchronized(this) {
+            cachedHwiMeta?.let { return it }
+            val map = HashMap<Int, HwiMeta>(24)
+            runCatching {
+                assets.open(HWI_META_FILE).bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val line = raw.trim()
+                        if (line.isEmpty()) return@forEach
+                        val parts = line.split(',')
+                        if (parts.size >= 5) {
+                            val n = parts[0].trim().toIntOrNull() ?: return@forEach
+                            val x = parts[1].trim().toFloatOrNull() ?: return@forEach
+                            val y = parts[2].trim().toFloatOrNull() ?: return@forEach
+                            val w = parts[3].trim().toFloatOrNull() ?: return@forEach
+                            val h = parts[4].trim().toFloatOrNull() ?: return@forEach
+                            map[n] = HwiMeta(x, y, w, h)
+                        }
+                    }
+                }
+            }
+            cachedHwiMeta = map
+            return map
+        }
+    }
+
+    private fun drawHwiAnimatedIcon(
+        canvas: Canvas,
+        context: Context,
+        iconNum: Int,
+        frameIdx: Int,
+        iconCx: Float,
+        iconCy: Float,
+        iconWidth: Float
+    ): Boolean {
+        val meta = loadHwiMeta(context.assets)[iconNum] ?: return false
+        val safeFrame = ((frameIdx % 16) + 16) % 16
+        val assetPath = String.format(Locale.ROOT, "%s/%02d_%02d.webp", HWI_DIR, iconNum, safeFrame)
+        val frameBmp = runCatching {
+            context.assets.open(assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
+        }.getOrNull() ?: return false
+        return try {
+            val s = iconWidth / WEATHER_ICON_BASE_WIDTH
+            reusableRect.set(
+                iconCx + meta.x * s,
+                iconCy + meta.y * s,
+                iconCx + (meta.x + meta.w) * s,
+                iconCy + (meta.y + meta.h) * s
+            )
+            bitmapPaint.reset()
+            bitmapPaint.isAntiAlias = true
+            bitmapPaint.isFilterBitmap = true
+            bitmapPaint.alpha = 255
+            bitmapPaint.colorFilter = null
+            canvas.drawBitmap(frameBmp, null, reusableRect, bitmapPaint)
+            true
+        } finally {
+            if (!frameBmp.isRecycled) frameBmp.recycle()
+        }
+    }
+
+    private fun drawStaticWeatherIconCentered(
+        canvas: Canvas,
+        bmp: Bitmap,
+        cx: Float,
+        cy: Float,
+        targetWidth: Float,
+        alpha: Int = 255
+    ) {
+        val w = targetWidth
+        val h = targetWidth * WEATHER_ICON_HEIGHT_RATIO
+        bitmapPaint.reset()
+        bitmapPaint.isAntiAlias = true
+        bitmapPaint.isFilterBitmap = true
+        bitmapPaint.alpha = alpha.coerceIn(0, 255)
+        bitmapPaint.colorFilter = null
+        reusableRect.set(cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f)
+        canvas.drawBitmap(bmp, null, reusableRect, bitmapPaint)
+    }
+
     private fun drawUnifiedWeatherIconScene(
         canvas: Canvas,
         cx: Float,
@@ -498,15 +599,25 @@ object WeatherAnimationEngine {
         animProgress: Float,
         isSeamlessLoop: Boolean,
         scaleMultiplier: Float,
-        drawEffects: Boolean = true
+        drawEffects: Boolean = true,
+        wmoCode: Int? = null,
+        context: Context? = null,
+        useHwiFrames: Boolean = false
     ) {
         canvas.save()
         canvas.translate(cx, cy)
         canvas.scale(scaleMultiplier, scaleMultiplier)
         canvas.translate(-cx, -cy)
 
-        val iconBmp = HtcWeatherAssets.weatherIcon(effect, effectiveDay)
-        if (iconBmp == null) {
+        val effectiveWmo = wmoCode ?: HtcWeatherAssets.fallbackWmoForEffect(effect, effectiveDay)
+        val iconBmp = if (context != null && wmoCode != null) {
+            HtcWeatherAssets.weatherIcon(context, wmoCode, effectiveDay)
+        } else if (wmoCode != null) {
+            HtcWeatherAssets.weatherIcon(wmoCode, effectiveDay)
+        } else {
+            HtcWeatherAssets.weatherIcon(effect, effectiveDay)
+        }
+        if (iconBmp == null && !(useHwiFrames && context != null)) {
             drawFallbackWeatherScene(
                 canvas = canvas,
                 cx = cx,
@@ -521,14 +632,14 @@ object WeatherAnimationEngine {
             return
         }
 
-        if (!drawEffects) {
+        if (!drawEffects && iconBmp != null) {
             // Static mode: draw only the crisp cached sprite without saveLayer sunrays, glow masks, or extra particles
-            drawBitmapCentered(
+            drawStaticWeatherIconCentered(
                 canvas = canvas,
                 bmp = iconBmp,
                 cx = cx,
                 cy = cy,
-                targetWidth = 212f,
+                targetWidth = WEATHER_ICON_BASE_WIDTH,
                 alpha = 255
             )
             canvas.restore()
@@ -597,14 +708,47 @@ object WeatherAnimationEngine {
             }
         }
 
-        drawBitmapCentered(
-            canvas = canvas,
-            bmp = iconBmp,
-            cx = cx + driftX,
-            cy = cy + bobY,
-            targetWidth = 212f * breatheScale,
-            alpha = 255
-        )
+        val iconCx = cx + driftX
+        val iconCy = cy + bobY
+        val iconW = WEATHER_ICON_BASE_WIDTH * breatheScale
+        val drewAnimatedFrame = if (useHwiFrames && context != null) {
+            val iconNum = WeatherIcons.iconNumber(effectiveWmo, effectiveDay)
+            val frameIdx = (((animProgress * 16f).roundToInt() % 16) + 16) % 16
+            drawHwiAnimatedIcon(
+                canvas = canvas,
+                context = context,
+                iconNum = iconNum,
+                frameIdx = frameIdx,
+                iconCx = iconCx,
+                iconCy = iconCy,
+                iconWidth = iconW
+            )
+        } else {
+            false
+        }
+        if (!drewAnimatedFrame) {
+            if (iconBmp != null) {
+                drawStaticWeatherIconCentered(
+                    canvas = canvas,
+                    bmp = iconBmp,
+                    cx = iconCx,
+                    cy = iconCy,
+                    targetWidth = iconW,
+                    alpha = 255
+                )
+            } else {
+                drawFallbackWeatherScene(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = cy,
+                    effect = effect,
+                    effectiveDay = effectiveDay,
+                    phaseAngle = phaseAngle,
+                    animProgress = animProgress,
+                    isSeamlessLoop = isSeamlessLoop
+                )
+            }
+        }
 
         when (effect) {
             WeatherEffectType.DRIZZLE -> {
@@ -1049,14 +1193,27 @@ object WeatherAnimationEngine {
         effect: WeatherEffectType,
         isDay: Boolean,
         loopProgress: Float,
-        scaleMultiplier: Float = 1.92f
+        scaleMultiplier: Float = 1.92f,
+        context: Context? = null,
+        wmoCode: Int? = null
     ) {
         val p = loopProgress.coerceIn(0f, 1f)
         val tau = (2.0 * PI * p).toFloat()
         val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
 
         drawWidgetSkyAccentsSeamless(canvas, bounds, effect, effectiveDay, p, tau)
-        drawWidgetSceneSeamless(canvas, sceneCx, sceneCy, effect, effectiveDay, p, tau, scaleMultiplier)
+        drawWidgetSceneSeamless(
+            canvas = canvas,
+            cx = sceneCx,
+            cy = sceneCy,
+            effect = effect,
+            effectiveDay = effectiveDay,
+            loopProgress = p,
+            tau = tau,
+            scaleMultiplier = scaleMultiplier,
+            context = context,
+            wmoCode = wmoCode
+        )
         drawWidgetParticlesSeamless(canvas, bounds, effect, p, tau)
     }
 
@@ -1521,7 +1678,9 @@ object WeatherAnimationEngine {
         effectiveDay: Boolean,
         loopProgress: Float,
         tau: Float,
-        scaleMultiplier: Float = 1.92f
+        scaleMultiplier: Float = 1.92f,
+        context: Context? = null,
+        wmoCode: Int? = null
     ) {
         drawUnifiedWeatherIconScene(
             canvas = canvas,
@@ -1532,7 +1691,10 @@ object WeatherAnimationEngine {
             phaseAngle = tau,
             animProgress = loopProgress,
             isSeamlessLoop = true,
-            scaleMultiplier = scaleMultiplier
+            scaleMultiplier = scaleMultiplier,
+            wmoCode = wmoCode,
+            context = context,
+            useHwiFrames = context != null
         )
     }
 

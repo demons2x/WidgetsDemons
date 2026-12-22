@@ -164,7 +164,8 @@ object SplitHudWidgetRenderer {
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx && includeWeatherInBase
+            includeAnimationFrames = enableFx && includeWeatherInBase,
+            wmoCode = state.weatherCode
         )
         drawHud(
             canvas = canvas,
@@ -195,7 +196,12 @@ object SplitHudWidgetRenderer {
         val prevFilter = canvas.drawFilter
         canvas.drawFilter = crispDrawFilter
         HtcWeatherAssets.ensureLoaded(context)
-        HtcWeatherAssets.preloadForEffect(context, state.weatherEffect, state.isDay)
+        HtcWeatherAssets.preloadForEffect(
+            context = context,
+            effect = state.weatherEffect,
+            isDay = state.isDay,
+            wmoCode = state.weatherCode
+        )
 
         val w = safeW.toFloat()
         val h = safeH.toFloat()
@@ -221,7 +227,9 @@ object SplitHudWidgetRenderer {
                 effect = state.weatherEffect,
                 isDay = state.isDay,
                 loopProgress = loopProgress,
-                scaleMultiplier = layout.sceneScale
+                scaleMultiplier = layout.sceneScale,
+                context = context,
+                wmoCode = state.weatherCode
             )
             canvas.restore()
         }
@@ -800,7 +808,8 @@ object SplitHudWidgetRenderer {
                 isDay = state.isDay,
                 animTimeSec = animTimeSec,
                 scaleMultiplier = layout.sceneScale,
-                drawEffects = includeWeatherEffects
+                drawEffects = includeWeatherEffects,
+                wmoCode = state.weatherCode
             )
             canvas.restore()
         }

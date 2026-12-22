@@ -225,7 +225,8 @@ object HexHudWidgetRenderer {
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx && includeWeatherInBase
+            includeAnimationFrames = enableFx && includeWeatherInBase,
+            wmoCode = state.weatherCode
         )
         drawHud(
             canvas = canvas,
@@ -257,7 +258,12 @@ object HexHudWidgetRenderer {
         canvas.drawFilter = crispDrawFilter
         val fonts = HudFonts.load(context)
         HtcWeatherAssets.ensureLoaded(context)
-        HtcWeatherAssets.preloadForEffect(context, state.weatherEffect, state.isDay)
+        HtcWeatherAssets.preloadForEffect(
+            context = context,
+            effect = state.weatherEffect,
+            isDay = state.isDay,
+            wmoCode = state.weatherCode
+        )
 
         val w = safeW.toFloat()
         val h = safeH.toFloat()
@@ -291,7 +297,9 @@ object HexHudWidgetRenderer {
                 effect = state.weatherEffect,
                 isDay = state.isDay,
                 loopProgress = loopProgress,
-                scaleMultiplier = m.sceneScale
+                scaleMultiplier = m.sceneScale,
+                context = context,
+                wmoCode = state.weatherCode
             )
         }
         canvas.restore()
@@ -1057,7 +1065,8 @@ object HexHudWidgetRenderer {
                 isDay = state.isDay,
                 animTimeSec = animTimeSec,
                 scaleMultiplier = m.sceneScale,
-                drawEffects = includeWeatherEffects
+                drawEffects = includeWeatherEffects,
+                wmoCode = state.weatherCode
             )
             canvas.restore()
         }

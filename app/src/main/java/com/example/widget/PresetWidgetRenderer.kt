@@ -171,7 +171,8 @@ object PresetWidgetRenderer {
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx
+            includeAnimationFrames = enableFx,
+            wmoCode = state.weatherCode
         )
 
         drawPreset(
@@ -458,7 +459,8 @@ object PresetWidgetRenderer {
                 isDay = state.isDay,
                 animTimeSec = animTimeSec,
                 scaleMultiplier = 1.62f,
-                drawEffects = includeWeatherEffects
+                drawEffects = includeWeatherEffects,
+                wmoCode = state.weatherCode
             )
 
             val tempText = state.currentTempC?.let { "${formatTemp(it, state.useFahrenheit)}°" } ?: "--°"

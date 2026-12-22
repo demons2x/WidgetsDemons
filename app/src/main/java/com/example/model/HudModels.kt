@@ -135,8 +135,8 @@ enum class WeatherDataSource(
     val label: String,
     val isForecastModel: Boolean = false
 ) {
-    WEATHER_API_PRIMARY("Dự báo chính (WeatherAPI.com)", isForecastModel = true),
-    MET_NORWAY_PRIMARY("Dự báo phụ 1 (MET Norway)", isForecastModel = true),
+    MET_NORWAY_PRIMARY("Dự báo chính (MET Norway)", isForecastModel = true),
+    WEATHER_API_PRIMARY("Dự báo phụ 1 (WeatherAPI.com)", isForecastModel = true),
     OPEN_METEO_FALLBACK("Dự báo phụ 2 (Open-Meteo)", isForecastModel = true),
     CACHED_OFFLINE("Dữ liệu lưu đệm cũ (Ngoại tuyến)", isForecastModel = false),
     UNAVAILABLE("Chưa có dữ liệu thời tiết", isForecastModel = false),
@@ -144,7 +144,7 @@ enum class WeatherDataSource(
     // Legacy aliases retained ONLY for safe backward-compatible cache deserialization
     HONOR_SYSTEM_WEATHER("Thời tiết hệ thống (Lưu trữ cũ)", isForecastModel = false),
     LIVE_OPEN_METEO("Dự báo phụ 2 (Open-Meteo)", isForecastModel = true),
-    FORECAST_FALLBACK("Dự báo phụ 1 (MET Norway)", isForecastModel = true),
+    FORECAST_FALLBACK("Dự báo chính (MET Norway)", isForecastModel = true),
     MULTI_SOURCE_CONSENSUS("Tổng hợp mô hình dự báo", isForecastModel = true),
     WTTR_FALLBACK("Dự phòng cũ (wttr.in)", isForecastModel = true),
     METAR_OBSERVATION("Quan trắc cũ (METAR)", isForecastModel = false)
@@ -436,7 +436,7 @@ object HudTelemetryMetrics {
             uv < 6f -> "Trung bình"
             uv < 8f -> "Cao"
             uv < 11f -> "Rất cao"
-            else -> "Nguy hại"
+            else -> "Cực cao"
         }
     }
 

@@ -624,7 +624,11 @@ private fun DailyForecastCard(
                 color = tokens.glassTextSecondary
             )
             Text(
-                "UV ${String.format(Locale.US, "%.1f", point.uvIndexMax)} • Gió $windSpeedFormatted",
+                if (point.uvIndexMax > 0f) {
+                    "UV ${String.format(Locale.US, "%.1f", point.uvIndexMax)} • Gió $windSpeedFormatted"
+                } else {
+                    "UV -- • Gió $windSpeedFormatted"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )

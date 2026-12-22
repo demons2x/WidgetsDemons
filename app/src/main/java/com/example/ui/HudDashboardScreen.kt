@@ -183,6 +183,7 @@ fun HudDashboardHomeContent(
     // Preload weather icon off the main thread; load animation frames only during user-triggered preview
     LaunchedEffect(
         uiState.hudState.weatherEffect,
+        uiState.hudState.weatherCode,
         uiState.hudState.isDay,
         shouldRunLimitedPreview,
         uiState.hudState.customization.showWeatherSection
@@ -193,7 +194,8 @@ fun HudDashboardHomeContent(
                 context = context,
                 effect = uiState.hudState.weatherEffect,
                 isDay = uiState.hudState.isDay,
-                includeAnimationFrames = shouldRunLimitedPreview
+                includeAnimationFrames = shouldRunLimitedPreview,
+                wmoCode = uiState.hudState.weatherCode
             )
         }
     }

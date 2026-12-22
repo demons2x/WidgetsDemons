@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -762,12 +763,25 @@ fun WmoWeatherIcon(
     isDay: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val effect = WeatherEffectType.fromWmoCode(wmoCode, isDay)
-    val resId = weatherEffectToDrawableRes(effect, isDay)
-    Image(
-        painter = painterResource(id = resId),
-        contentDescription = effect.displayName,
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-    )
+    val resId = remember(context, wmoCode, isDay) {
+        com.example.weather.WeatherIcons.drawableId(context, wmoCode, isDay)
+    }
+    if (resId != 0) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = effect.displayName,
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+    } else {
+        val (vector, tint) = wmoCodeToVectorAndTint(wmoCode, isDay)
+        androidx.compose.material3.Icon(
+            imageVector = vector,
+            contentDescription = effect.displayName,
+            tint = tint,
+            modifier = modifier
+        )
+    }
 }

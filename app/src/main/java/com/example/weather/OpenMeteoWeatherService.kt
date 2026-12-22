@@ -266,9 +266,12 @@ object OpenMeteoWeatherClient {
         val precipMm = (current.precipitation ?: fallbackLiquidSum ?: firstHour?.precipitationMm?.toDouble())
             ?.toFloat()
             ?.takeIf { it.isFinite() && it >= 0f }
-        val uvIndex = (current.uvIndex ?: firstHour?.uvIndex?.toDouble())
+        val rawStartHourIdx = resolveStartHourIndex(response.hourly, currentTimeStr, tz, nowMillis)
+        val rawFirstHourUv = response.hourly?.uvIndex
+            ?.getOrNull(rawStartHourIdx)
+            ?.takeIf { it.isFinite() && it in 0.0..18.0 }
+        val uvIndex = (current.uvIndex?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: rawFirstHourUv)
             ?.toFloat()
-            ?.takeIf { it.isFinite() && it >= 0f }
 
         val todayDaily = dailyList.firstOrNull()
         val rawHigh = todayDaily?.maxTempC?.roundToInt()
@@ -351,6 +354,20 @@ object OpenMeteoWeatherClient {
         return null
     }
 
+    private fun resolveStartHourIndex(
+        dto: OpenMeteoHourlyDto?,
+        currentIsoPrefix: String?,
+        tz: TimeZone,
+        nowMillis: Long
+    ): Int {
+        val times = dto?.time.orEmpty()
+        if (times.isEmpty()) return 0
+        val targetHourPrefix = currentIsoPrefix?.take(13)?.takeIf { it.length >= 13 } ?: run {
+            SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(nowMillis))
+        }
+        return times.indexOfFirst { it.startsWith(targetHourPrefix) }.takeIf { it >= 0 } ?: 0
+    }
+
     private fun parseHourlyPoints(
         dto: OpenMeteoHourlyDto?,
         currentIsoPrefix: String?,
@@ -360,12 +377,7 @@ object OpenMeteoWeatherClient {
         val times = dto?.time.orEmpty()
         if (times.isEmpty()) return emptyList()
 
-        val targetHourPrefix = currentIsoPrefix?.take(13)?.takeIf { it.length >= 13 } ?: run {
-            SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US).apply { timeZone = tz }.format(Date(nowMillis))
-        }
-        var startIdx = 0
-        val found = times.indexOfFirst { it.startsWith(targetHourPrefix) }
-        if (found >= 0) startIdx = found
+        val startIdx = resolveStartHourIndex(dto, currentIsoPrefix, tz, nowMillis)
 
         val endIdx = minOf(times.size, startIdx + 24)
         val result = ArrayList<HourlyForecastPoint>(endIdx - startIdx)
@@ -394,7 +406,7 @@ object OpenMeteoWeatherClient {
                         ).toFloat(),
                     weatherCode = code,
                     windSpeedKmh = (dto.windSpeed10m?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
-                    uvIndex = (dto.uvIndex?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
+                    uvIndex = (dto.uvIndex?.getOrNull(i)?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
                     isDay = (dto.isDay?.getOrNull(i) ?: 1) == 1
                 )
             )
@@ -450,7 +462,7 @@ object OpenMeteoWeatherClient {
                     minTempC = minOf(rawMax, rawMin).toFloat(),
                     sunriseLabel = sunrise,
                     sunsetLabel = sunset,
-                    uvIndexMax = (dto.uvIndexMax?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
+                    uvIndexMax = (dto.uvIndexMax?.getOrNull(i)?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
                     precipitationProbMax = dto.precipitationProbabilityMax?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
                     precipitationSumMm = (dto.precipitationSum?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     windSpeedMaxKmh = (dto.windSpeedMaxKmh?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat()
@@ -480,9 +492,10 @@ object OpenMeteoWeatherClient {
 
 /**
  * Coordinate Weather Engine:
- * Primary: WeatherAPI.com Forecast API
- * Secondary: MET Norway Locationforecast 2.0
- * Tertiary: Open-Meteo best_match
+ * Primary: MET Norway Locationforecast 2.0
+ * Secondary 1: WeatherAPI.com Forecast API
+ * Secondary 2: Open-Meteo best_match
+ * Reconciles & validates all 3 sources field-by-field without mechanical averaging.
  */
 object WeatherEngine {
 

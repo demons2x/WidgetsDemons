@@ -77,7 +77,8 @@ data class MetNorwayInstantDetailsDto(
     @Json(name = "relative_humidity") val relativeHumidity: Double? = null,
     @Json(name = "wind_speed") val windSpeed: Double? = null,
     @Json(name = "wind_from_direction") val windFromDirection: Double? = null,
-    @Json(name = "air_pressure_at_sea_level") val airPressureAtSeaLevel: Double? = null
+    @Json(name = "air_pressure_at_sea_level") val airPressureAtSeaLevel: Double? = null,
+    @Json(name = "ultraviolet_index_clear_sky") val ultravioletIndexClearSky: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -544,6 +545,9 @@ object WeatherServiceClient {
             )
         }
 
+        val metUvIndex = instant.ultravioletIndexClearSky
+            ?.takeIf { it.isFinite() && it in 0.0..18.0 }
+            ?.toFloat()
         val currentPrecipProb = hourly.firstOrNull()?.precipitationProbPercent
         return WeatherParseResult.Success(
             FullWeatherBundle(
@@ -557,7 +561,7 @@ object WeatherServiceClient {
                 surfacePressureHpa = pressure,
                 precipitationProbPercent = currentPrecipProb,
                 precipitationMm = precipMm,
-                uvIndex = null,
+                uvIndex = metUvIndex,
                 sunriseLabel = "--:--",
                 sunsetLabel = "--:--",
                 weatherCode = wmoCode,

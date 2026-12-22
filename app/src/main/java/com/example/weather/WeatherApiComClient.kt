@@ -159,7 +159,7 @@ interface WeatherApiComForecastApi {
 }
 
 /**
- * Primary weather provider client for WeatherAPI.com Forecast API.
+ * Secondary weather provider 1 client for WeatherAPI.com Forecast API.
  * Strictly maps WeatherAPI condition codes into existing WMO codes supported by
  * [WeatherQualityValidator] and [com.example.model.WeatherEffectType], without
  * using precipitation probability to infer active rainfall.
@@ -323,7 +323,7 @@ object WeatherApiComClient {
         val windDir = current.windDegree?.let { ((it % 360) + 360) % 360 }
         val pressure = current.pressureMb?.toFloat()?.takeIf { it.isFinite() && it in 850f..1085f }
         val currentPrecipMm = current.precipMm?.toFloat()?.takeIf { it.isFinite() && it >= 0f }
-        val uvIndex = current.uv?.toFloat()?.takeIf { it.isFinite() && it >= 0f }
+        val uvIndex = current.uv?.takeIf { it.isFinite() && it in 0.0..18.0 }?.toFloat()
 
         // Rain probability is strictly forecast data (never used to decide current raining condition)
         val forecastPrecipProb = (nextForecastHour?.precipitationProbPercent ?: todayDaily?.precipitationProbMax)
@@ -402,7 +402,7 @@ object WeatherApiComClient {
                     precipitationMm = (h.precipMm?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     weatherCode = wmo,
                     windSpeedKmh = (h.windKph?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
-                    uvIndex = (h.uv?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
+                    uvIndex = (h.uv?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
                     isDay = h.isDay?.let { it == 1 } ?: fallbackDay
                 )
             )
@@ -458,7 +458,7 @@ object WeatherApiComClient {
                     minTempC = minOf(maxT, minT).toFloat(),
                     sunriseLabel = formatAstroTo24Hour(item.astro?.sunrise),
                     sunsetLabel = formatAstroTo24Hour(item.astro?.sunset),
-                    uvIndexMax = (day.uv?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
+                    uvIndexMax = (day.uv?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
                     precipitationProbMax = day.dailyChanceOfRain?.coerceIn(0, 100) ?: 0,
                     precipitationSumMm = (day.totalprecipMm?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     windSpeedMaxKmh = (day.maxwindKph?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat()

@@ -55,7 +55,8 @@ object HtcWeatherAssets {
 
     internal fun isIconCached(effect: WeatherEffectType, isDay: Boolean): Boolean {
         val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
-        return cache.get(iconResIdFor(effect, effectiveDay)) != null
+        val resId = iconResIdFor(effect, effectiveDay)
+        return resId != 0 && cache.get(resId) != null
     }
 
     internal fun getDecodeAttemptCountForTests(): Int = decodeAttemptCount.get()
@@ -106,7 +107,8 @@ object HtcWeatherAssets {
         context: Context,
         effect: WeatherEffectType,
         isDay: Boolean,
-        includeAnimationFrames: Boolean = true
+        includeAnimationFrames: Boolean = true,
+        wmoCode: Int? = null
     ) {
         ensureLoaded(context)
         preloadCallCount.incrementAndGet()
@@ -115,12 +117,15 @@ object HtcWeatherAssets {
             return
         }
         val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
+        val effectiveWmo = wmoCode ?: fallbackWmoForEffect(effect, effectiveDay)
+        val iconNum = WeatherIcons.iconNumber(effectiveWmo, effectiveDay)
         val modeTag = if (includeAnimationFrames) "full" else "icon"
-        val key = "${effect.name}_${effectiveDay}_$modeTag"
+        val key = "${effect.name}_wx${iconNum}_${effectiveDay}_$modeTag"
+        val iconId = WeatherIcons.drawableId(context, effectiveWmo, effectiveDay)
         val neededIds = if (includeAnimationFrames) {
-            collectNeededResIds(effect, effectiveDay)
+            collectNeededResIds(effect, effectiveDay, iconId)
         } else {
-            setOf(iconResIdFor(effect, effectiveDay))
+            if (iconId != 0) setOf(iconId) else emptySet()
         }
 
         // Fast path: all needed bitmaps are already cached -> do nothing, never bump epoch
@@ -160,9 +165,15 @@ object HtcWeatherAssets {
         }
     }
 
-    private fun collectNeededResIds(effect: WeatherEffectType, effectiveDay: Boolean): Set<Int> {
+    private fun collectNeededResIds(
+        effect: WeatherEffectType,
+        effectiveDay: Boolean,
+        iconResId: Int
+    ): Set<Int> {
         val ids = HashSet<Int>(44)
-        ids.add(iconResIdFor(effect, effectiveDay))
+        if (iconResId != 0) {
+            ids.add(iconResId)
+        }
         if (effectiveDay) {
             if (effect == WeatherEffectType.CLEAR_SKY ||
                 effect == WeatherEffectType.PARTLY_CLOUDY ||
@@ -223,24 +234,50 @@ object HtcWeatherAssets {
         return ids
     }
 
-    fun iconResIdFor(effect: WeatherEffectType, isDay: Boolean): Int {
+    fun fallbackWmoForEffect(effect: WeatherEffectType, isDay: Boolean): Int {
         return when (effect) {
-            WeatherEffectType.CLEAR_SKY -> if (isDay) R.drawable.wx3d_icon_clear_sky_day else R.drawable.wx3d_icon_clear_night
-            WeatherEffectType.NIGHT_SKY -> if (isDay) R.drawable.wx3d_icon_clear_day else R.drawable.wx3d_icon_night_sky
-            WeatherEffectType.PARTLY_CLOUDY -> if (isDay) R.drawable.wx3d_icon_partly_cloudy else R.drawable.wx3d_icon_partly_cloudy_night
-            WeatherEffectType.CLOUDY -> if (isDay) R.drawable.wx3d_icon_cloudy else R.drawable.wx3d_icon_cloudy_night
-            WeatherEffectType.FOG -> if (isDay) R.drawable.wx3d_icon_fog else R.drawable.wx3d_icon_fog_night
-            WeatherEffectType.DRIZZLE -> if (isDay) R.drawable.wx3d_icon_drizzle else R.drawable.wx3d_icon_drizzle_night
-            WeatherEffectType.RAIN -> if (isDay) R.drawable.wx3d_icon_rain else R.drawable.wx3d_icon_rain_night
-            WeatherEffectType.HEAVY_RAIN -> if (isDay) R.drawable.wx3d_icon_heavy_rain else R.drawable.wx3d_icon_heavy_rain_night
-            WeatherEffectType.THUNDERSTORM -> if (isDay) R.drawable.wx3d_icon_thunderstorm else R.drawable.wx3d_icon_thunderstorm_night
-            WeatherEffectType.SNOW -> if (isDay) R.drawable.wx3d_icon_snow else R.drawable.wx3d_icon_snow_night
+            WeatherEffectType.CLEAR_SKY -> 0
+            WeatherEffectType.NIGHT_SKY -> 0
+            WeatherEffectType.PARTLY_CLOUDY -> 2
+            WeatherEffectType.CLOUDY -> 3
+            WeatherEffectType.FOG -> 45
+            WeatherEffectType.DRIZZLE -> 51
+            WeatherEffectType.RAIN -> 61
+            WeatherEffectType.HEAVY_RAIN -> 65
+            WeatherEffectType.THUNDERSTORM -> 95
+            WeatherEffectType.SNOW -> 71
         }
+    }
+
+    fun iconResIdFor(context: Context, wmoCode: Int, isDay: Boolean): Int {
+        ensureLoaded(context)
+        return WeatherIcons.drawableId(context, wmoCode, isDay)
+    }
+
+    fun iconResIdFor(effect: WeatherEffectType, isDay: Boolean): Int {
+        val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
+        val ctx = appContext ?: return 0
+        return WeatherIcons.drawableId(ctx, fallbackWmoForEffect(effect, effectiveDay), effectiveDay)
+    }
+
+    fun weatherIcon(context: Context, wmoCode: Int, isDay: Boolean): Bitmap? {
+        val resId = iconResIdFor(context, wmoCode, isDay)
+        if (resId == 0) return null
+        return getOrDecode(resId)
+    }
+
+    fun weatherIcon(wmoCode: Int, isDay: Boolean): Bitmap? {
+        val ctx = appContext ?: return null
+        val resId = WeatherIcons.drawableId(ctx, wmoCode, isDay)
+        if (resId == 0) return null
+        return getOrDecode(resId)
     }
 
     fun weatherIcon(effect: WeatherEffectType, isDay: Boolean): Bitmap? {
         val effectiveDay = if (effect == WeatherEffectType.NIGHT_SKY) false else isDay
-        return getOrDecode(iconResIdFor(effect, effectiveDay))
+        val resId = iconResIdFor(effect, effectiveDay)
+        if (resId == 0) return null
+        return getOrDecode(resId)
     }
 
     private fun getOrDecode(resId: Int): Bitmap? {

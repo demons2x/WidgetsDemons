@@ -463,7 +463,7 @@ class ExampleUnitTest {
         assertEquals("Đông Nam (135°)", HudTelemetryMetrics.formatWindDirection(135))
         assertEquals("Thấp", HudTelemetryMetrics.formatUvCategory(2.0f))
         assertEquals("Cao", HudTelemetryMetrics.formatUvCategory(7.2f))
-        assertEquals("Nguy hại", HudTelemetryMetrics.formatUvCategory(11.5f))
+        assertEquals("Cực cao", HudTelemetryMetrics.formatUvCategory(11.5f))
 
         val cities = listOf(
             CityOption("Cần Thơ", "Cần Thơ", "Việt Nam", 10.0452, 105.7469),
@@ -1023,64 +1023,79 @@ class ExampleUnitTest {
             fetchedAtMillis = currentNow
         )
 
-        var weatherApiCalls = 0
         var metCalls = 0
+        var weatherApiCalls = 0
         var omBestCalls = 0
 
-        // 1. Primary (WeatherAPI.com) succeeds -> 0 fallback calls
-        val first = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        fun makeSnap(temp: Int, src: WeatherDataSource, name: String) =
+            com.example.weather.WeatherProviderSnapshot(
+                source = src,
+                providerName = name,
+                bundle = makeBundle(temp, src, name)
+            )
+
+        // 1. Primary (MET Norway) succeeds alongside secondaries -> MET Norway is chosen as Primary, cross-checked with both
+        val first = com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryWeatherApi = {
-                weatherApiCalls++
-                makeBundle(29, WeatherDataSource.WEATHER_API_PRIMARY, "WeatherAPI.com")
+            primaryMetNorway = {
+                metCalls++
+                makeSnap(29, WeatherDataSource.MET_NORWAY_PRIMARY, "MET Norway")
             },
-            secondaryMetNorway = { metCalls++; null },
-            tertiaryOpenMeteo = { omBestCalls++; null }
+            secondaryWeatherApi = {
+                weatherApiCalls++
+                makeSnap(30, WeatherDataSource.WEATHER_API_PRIMARY, "WeatherAPI.com")
+            },
+            tertiaryOpenMeteo = {
+                omBestCalls++
+                makeSnap(30, WeatherDataSource.OPEN_METEO_FALLBACK, "Open-Meteo")
+            }
         )
         assertEquals(29, first.currentTempC)
-        assertEquals("WeatherAPI.com", first.sourceSummary)
+        assertEquals(WeatherDataSource.MET_NORWAY_PRIMARY, first.source)
+        assertTrue(first.sourceSummary.orEmpty().startsWith("MET Norway"))
+        assertEquals(1, metCalls)
         assertEquals(1, weatherApiCalls)
-        assertEquals(0, metCalls)
-        assertEquals(0, omBestCalls)
+        assertEquals(1, omBestCalls)
 
-        // 2. Within 30-min WeatherAPI TTL -> returns cache with 0 network calls
-        currentNow += 20L * 60_000L
-        val cached = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        // 2. Within 60-min MET Norway TTL -> returns cache with 0 network calls
+        currentNow += 45L * 60_000L
+        val cached = com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryWeatherApi = { weatherApiCalls++; null },
-            secondaryMetNorway = { metCalls++; null },
+            primaryMetNorway = { metCalls++; null },
+            secondaryWeatherApi = { weatherApiCalls++; null },
             tertiaryOpenMeteo = { omBestCalls++; null }
         )
         assertEquals(29, cached.currentTempC)
+        assertEquals(1, metCalls)
         assertEquals(1, weatherApiCalls)
-        assertEquals(0, metCalls)
-        assertEquals(0, omBestCalls)
+        assertEquals(1, omBestCalls)
 
-        // 3. After 30-min TTL expires and WeatherAPI + MET Norway fail -> falls back to Open-Meteo best_match cleanly
-        currentNow += 15L * 60_000L
-        val fallbackResult = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        // 3. After 60-min TTL expires and MET Norway + WeatherAPI fail -> falls back to Open-Meteo cleanly
+        currentNow += 20L * 60_000L
+        val fallbackResult = com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryWeatherApi = { weatherApiCalls++; null },
-            secondaryMetNorway = { metCalls++; null },
+            primaryMetNorway = { metCalls++; null },
+            secondaryWeatherApi = { weatherApiCalls++; null },
             tertiaryOpenMeteo = {
                 omBestCalls++
-                makeBundle(31, WeatherDataSource.OPEN_METEO_FALLBACK, "Open-Meteo best_match")
+                makeSnap(31, WeatherDataSource.OPEN_METEO_FALLBACK, "Open-Meteo")
             }
         )
         assertEquals(31, fallbackResult.currentTempC)
-        assertEquals("Open-Meteo best_match", fallbackResult.sourceSummary)
+        assertEquals(WeatherDataSource.OPEN_METEO_FALLBACK, fallbackResult.source)
+        assertEquals("Open-Meteo", fallbackResult.sourceSummary)
+        assertEquals(2, metCalls)
         assertEquals(2, weatherApiCalls)
-        assertEquals(1, metCalls)
-        assertEquals(1, omBestCalls)
+        assertEquals(2, omBestCalls)
     }
 
     @Test
@@ -1279,28 +1294,53 @@ class ExampleUnitTest {
             fetchedAtMillis = now
         )
 
-        // 1. Stale WeatherAPI primary (5 hours old) -> rejected -> falls back to valid MET Norway secondary
-        val resAfterStalePrimary = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        fun snapOf(
+            temp: Int = 30,
+            lat: Double = 10.0452,
+            lon: Double = 105.7469,
+            validAt: Long = now,
+            source: WeatherDataSource,
+            name: String
+        ) = com.example.weather.WeatherProviderSnapshot(
+            source = source,
+            providerName = name,
+            bundle = makeBundle(temp = temp, lat = lat, lon = lon, validAt = validAt, source = source)
+        )
+
+        // 1. Stale MET Norway primary (5 hours old) -> rejected -> falls back to valid WeatherAPI.com secondary 1
+        val resAfterStalePrimary = com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = true,
             nowMillis = { now },
-            primaryWeatherApi = { makeBundle(validAt = now - 5L * 3600_000L, source = WeatherDataSource.WEATHER_API_PRIMARY) },
-            secondaryMetNorway = { makeBundle(temp = 31, source = WeatherDataSource.MET_NORWAY_PRIMARY) },
-            tertiaryOpenMeteo = { makeBundle(temp = 29, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
+            primaryMetNorway = {
+                snapOf(validAt = now - 5L * 3600_000L, source = WeatherDataSource.MET_NORWAY_PRIMARY, name = "MET Norway")
+            },
+            secondaryWeatherApi = {
+                snapOf(temp = 31, source = WeatherDataSource.WEATHER_API_PRIMARY, name = "WeatherAPI.com")
+            },
+            tertiaryOpenMeteo = {
+                snapOf(temp = 29, source = WeatherDataSource.OPEN_METEO_FALLBACK, name = "Open-Meteo")
+            }
         )
         assertEquals(31, resAfterStalePrimary.currentTempC)
-        assertEquals(WeatherDataSource.MET_NORWAY_PRIMARY, resAfterStalePrimary.source)
+        assertEquals(WeatherDataSource.WEATHER_API_PRIMARY, resAfterStalePrimary.source)
 
-        // 2. Mismatched response coordinates (200+ km away) on primary & secondary -> falls back to Open-Meteo tertiary
-        val resAfterCoordMismatch = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        // 2. Mismatched response coordinates (200+ km away) on primary & secondary 1 -> falls back to Open-Meteo secondary 2
+        val resAfterCoordMismatch = com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = true,
             nowMillis = { now },
-            primaryWeatherApi = { makeBundle(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.WEATHER_API_PRIMARY) },
-            secondaryMetNorway = { makeBundle(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.MET_NORWAY_PRIMARY) },
-            tertiaryOpenMeteo = { makeBundle(temp = 28, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
+            primaryMetNorway = {
+                snapOf(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.MET_NORWAY_PRIMARY, name = "MET Norway")
+            },
+            secondaryWeatherApi = {
+                snapOf(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.WEATHER_API_PRIMARY, name = "WeatherAPI.com")
+            },
+            tertiaryOpenMeteo = {
+                snapOf(temp = 28, source = WeatherDataSource.OPEN_METEO_FALLBACK, name = "Open-Meteo")
+            }
         )
         assertEquals(28, resAfterCoordMismatch.currentTempC)
         assertEquals(WeatherDataSource.OPEN_METEO_FALLBACK, resAfterCoordMismatch.source)
@@ -1419,13 +1459,13 @@ class ExampleUnitTest {
         com.example.weather.WeatherFusionEngine.clearCacheForTests()
         var thrown: Throwable? = null
         try {
-            com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+            com.example.weather.WeatherFusionEngine.fetchAndReconcileWeather(
                 latitude = 10.0452,
                 longitude = 105.7469,
                 forceRefresh = true,
                 nowMillis = { 1_760_000_000_000L },
-                primaryWeatherApi = { null },
-                secondaryMetNorway = { null },
+                primaryMetNorway = { null },
+                secondaryWeatherApi = { null },
                 tertiaryOpenMeteo = { null }
             )
         } catch (t: Throwable) {

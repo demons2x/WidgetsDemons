@@ -159,10 +159,16 @@
                     android:id="@+id/hud_weather_hotspot"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="82"
+                    android:layout_weight="48"
                     android:background="@android:color/transparent"
                     android:contentDescription="@string/cd_open_weather_app"
                     android:text="" />
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="34"
+                    android:importantForAccessibility="no" />
 
                 <TextView
                     android:id="@+id/hud_refresh_hotspot"

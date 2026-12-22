@@ -116,6 +116,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <activity
+            android:name=".weather.WeatherFxActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WeatherFx" />
+
         <receiver
             android:name=".widget.WidgetClockSyncReceiver"
             android:exported="false">

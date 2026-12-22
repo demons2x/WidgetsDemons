@@ -25,6 +25,8 @@ import com.example.data.HudPreferencesRepository
 import com.example.model.ClockStyle
 import com.example.model.HudTelemetryState
 import com.example.model.WidgetPresetStyle
+import com.example.weather.WeatherFxActivity
+import com.example.weather.WeatherIcons
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -438,10 +440,17 @@ internal class ComboHudWidgetHost(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val weatherIntent = Intent(appContext, WidgetShortcutActivity::class.java).apply {
-            action = "com.example.ACTION_WIDGET_SHORTCUT_WEATHER_${preset.name}"
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(SystemHudWidgetProvider.EXTRA_WIDGET_SHORTCUT, SystemHudWidgetProvider.SHORTCUT_WEATHER)
+        val weatherIntent = if (state.customization.showWeatherSection) {
+            WeatherFxActivity.intent(
+                appContext,
+                WeatherIcons.iconNumber(state.weatherCode, state.isDay)
+            )
+        } else {
+            Intent(appContext, WidgetShortcutActivity::class.java).apply {
+                action = "com.example.ACTION_WIDGET_SHORTCUT_WEATHER_${preset.name}"
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(SystemHudWidgetProvider.EXTRA_WIDGET_SHORTCUT, SystemHudWidgetProvider.SHORTCUT_WEATHER)
+            }
         }
         val weatherPending = PendingIntent.getActivity(
             appContext,
@@ -888,7 +897,8 @@ internal class ComboHudWidgetHost(
             "static"
         }
         val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
-        return "${preset.name}|${state.weatherEffect.name}|${state.isDay}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp|$uriTag"
+        val wxIconNum = WeatherIcons.iconNumber(state.weatherCode, state.isDay)
+        return "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${state.customization.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp|$uriTag"
     }
 
     private fun stateSignature(

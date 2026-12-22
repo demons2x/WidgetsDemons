@@ -11,6 +11,7 @@ import com.example.graphics.LightweightAnimationEngine
 import com.example.graphics.PreRenderedAssetEngine
 import com.example.model.HudTelemetryState
 import com.example.model.WidgetPresetStyle
+import com.example.weather.WeatherIcons
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -27,7 +28,7 @@ object WidgetWeatherAnimator {
     const val FRAME_COUNT = 12
     const val MAX_DECODED_ANIM_BYTES = 7L * 1024L * 1024L
     private const val ANIM_ROOT_DIR = "weather_anim"
-    private const val CACHE_VERSION = "v38"
+    private const val CACHE_VERSION = "v39"
     private const val DEFAULT_WIDGET_ASPECT = 2.45f
 
     private val genLock = Any()
@@ -115,7 +116,8 @@ object WidgetWeatherAnimator {
                 HudWidgetRenderer.computeSceneBucket(context, state, res.width, res.height)
         }
         val dayTag = if (state.isDay) "day" else "night"
-        return "${stylePrefix(preset)}_${state.weatherEffect.name.lowercase()}_${dayTag}_${bucket}_${res.width}x${res.height}"
+        val wxIconNum = WeatherIcons.iconNumber(state.weatherCode, state.isDay)
+        return "${stylePrefix(preset)}_${state.weatherEffect.name.lowercase()}_wx${wxIconNum}_${dayTag}_${bucket}_${res.width}x${res.height}"
     }
 
     fun getCachedFrameUrisIfReady(

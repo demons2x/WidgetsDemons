@@ -157,14 +157,28 @@
             android:weightSum="100">
 
             <!-- Top Right Weather Card (48%) -->
-            <TextView
-                android:id="@+id/hud_weather_hotspot"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="48"
-                android:background="@android:color/transparent"
-                android:contentDescription="@string/cd_open_weather_app"
-                android:text="" />
+                android:orientation="horizontal"
+                android:weightSum="56">
+
+                <TextView
+                    android:id="@+id/hud_weather_hotspot"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="26"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="@string/cd_open_weather_app"
+                    android:text="" />
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="30"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
 
             <!-- Bottom Right 2x2 Pill-Bar Stat Cards (52%) -->
             <LinearLayout

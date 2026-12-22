@@ -19,6 +19,8 @@ import com.example.data.HudPreferencesRepository
 import com.example.graphics.ConditionalRenderingEngine
 import com.example.model.HudTelemetryState
 import com.example.model.WidgetPresetStyle
+import com.example.weather.WeatherFxActivity
+import com.example.weather.WeatherIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -382,11 +384,10 @@ object WidgetCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val weatherIntent = Intent(appContext, com.example.WidgetShortcutActivity::class.java).apply {
-            action = "com.example.ACTION_WIDGET_SHORTCUT_WEATHER_${preset.name}"
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(SystemHudWidgetProvider.EXTRA_WIDGET_SHORTCUT, SystemHudWidgetProvider.SHORTCUT_WEATHER)
-        }
+        val weatherIntent = WeatherFxActivity.intent(
+            appContext,
+            WeatherIcons.iconNumber(state.weatherCode, state.isDay)
+        )
         val weatherPending = PendingIntent.getActivity(
             appContext,
             8400 + preset.ordinal,

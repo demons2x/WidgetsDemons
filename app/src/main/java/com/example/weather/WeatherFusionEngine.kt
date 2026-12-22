@@ -6,6 +6,8 @@ import com.example.model.DailyForecastPoint
 import com.example.model.FullWeatherBundle
 import com.example.model.HourlyForecastPoint
 import com.example.model.WeatherDataSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -33,27 +35,76 @@ data class WeatherSourceSignal(
 )
 
 /**
- * Battery-aware Coordinate Weather Provider Engine:
- * 1. Cache-first per source TTL when `!forceRefresh`:
- *    - WeatherAPI.com: 30 minutes
- *    - MET Norway: 60 minutes
- *    - Open-Meteo: 60 minutes
- * 2. Strict single-source sequential fallback (stops on first valid source, NO averaging):
- *    WeatherAPI.com (PRIMARY) -> MET Norway (SECONDARY) -> Open-Meteo best_match (TERTIARY).
- * 3. Per-source exponential backoff on error so failing providers are not hammered,
- *    automatically returning to WeatherAPI.com once backoff elapses or it recovers.
- * Retains [fuseWeatherData] / [resolveConsensusWmoCode] / [WeatherRegime] untouched.
+ * Snapshot from one weather provider carrying its parsed [FullWeatherBundle]
+ * plus metadata needed for cross-source validation and reconciliation
+ * (without issuing extra HTTP calls).
+ */
+data class WeatherProviderSnapshot(
+    val source: WeatherDataSource,
+    val providerName: String,
+    val bundle: FullWeatherBundle,
+    val cloudCoverPercent: Float? = null,
+    val isObservation: Boolean = false
+)
+
+enum class ReconciliationOutcome {
+    SINGLE_SOURCE,
+    ALL_THREE_AGREE,
+    PRIMARY_WITH_SECONDARY_AGREEMENT,
+    SECONDARIES_AGREE_PRIMARY_KEPT_FRESH,
+    SECONDARIES_AGREE_PRIMARY_REPLACED,
+    ALL_DIFFER_BEST_VALID_SELECTED,
+    SECONDARY_ONLY_FALLBACK
+}
+
+data class WeatherReconciliationReport(
+    val bundle: FullWeatherBundle,
+    val activeSources: List<WeatherDataSource>,
+    val uvSource: WeatherDataSource?,
+    val replacedFields: Map<String, WeatherDataSource>,
+    val fieldOutcomes: Map<String, ReconciliationOutcome>,
+    val discrepancies: List<String>
+)
+
+/**
+ * Battery-aware Coordinate Weather Provider & Reconciliation Engine:
+ * 1. Cache-first per coordinate & source TTL when `!forceRefresh`:
+ *    - MET Norway (Primary): 60 minutes
+ *    - WeatherAPI.com (Secondary 1): 30 minutes
+ *    - Open-Meteo best_match (Secondary 2): 60 minutes
+ * 2. Strict priority order:
+ *    MET Norway (PRIMARY) -> WeatherAPI.com (SECONDARY 1) -> Open-Meteo (SECONDARY 2).
+ * 3. Fetches available non-backed-off providers in parallel inside a single coroutineScope
+ *    (reusing existing timeouts & backoff; max latency bounded by single slowest timeout).
+ * 4. Centralized field-by-field validation & reconciliation (NO mechanical averaging,
+ *    NO blind secondary override of fresh valid Primary data):
+ *    - UV strictly follows: MET Norway -> WeatherAPI.com -> Open-Meteo -> null (never 0 when missing).
+ *    - Preserves [fuseWeatherData] / [resolveConsensusWmoCode] / [WeatherRegime] untouched.
  */
 object WeatherFusionEngine {
 
-    private const val WEATHER_API_TIMEOUT_MS = 3_500L
     private const val MET_NORWAY_TIMEOUT_MS = 3_000L
+    private const val WEATHER_API_TIMEOUT_MS = 3_500L
     private const val OPEN_METEO_TIMEOUT_MS = 3_000L
 
-    internal const val WEATHER_API_CACHE_TTL_MS = 30L * 60_000L
     internal const val MET_NORWAY_CACHE_TTL_MS = 60L * 60_000L
+    internal const val WEATHER_API_CACHE_TTL_MS = 30L * 60_000L
     internal const val OPEN_METEO_CACHE_TTL_MS = 60L * 60_000L
-    internal const val WEATHER_CACHE_TTL_MS = WEATHER_API_CACHE_TTL_MS
+    internal const val WEATHER_CACHE_TTL_MS = MET_NORWAY_CACHE_TTL_MS
+
+    // Consider Primary stale for reconciliation override when validAt is older than 90 minutes.
+    internal const val PRIMARY_STALE_FOR_OVERRIDE_MS = 90L * 60_000L
+
+    // Field-by-field agreement tolerances (physical compatibility checks, never averaging).
+    private const val TEMP_AGREE_DELTA_C = 2
+    private const val APPARENT_TEMP_AGREE_DELTA_C = 3.0f
+    private const val HUMIDITY_AGREE_DELTA_PCT = 12
+    private const val WIND_SPEED_AGREE_DELTA_KMH = 8.0f
+    private const val WIND_DIR_AGREE_DELTA_DEG = 45
+    private const val PRESSURE_AGREE_DELTA_HPA = 4.0f
+    private const val PRECIP_MM_AGREE_DELTA = 0.5f
+    private const val PRECIP_PROB_AGREE_DELTA_PCT = 20
+    private const val CLOUD_COVER_AGREE_DELTA_PCT = 20.0f
 
     private const val BACKOFF_BASE_MS = 60_000L
     private const val BACKOFF_MAX_MS = 30L * 60_000L
@@ -99,9 +150,9 @@ object WeatherFusionEngine {
     }
 
     internal fun cacheTtlForSource(source: WeatherDataSource): Long = when (source) {
-        WeatherDataSource.WEATHER_API_PRIMARY -> WEATHER_API_CACHE_TTL_MS
         WeatherDataSource.MET_NORWAY_PRIMARY,
         WeatherDataSource.FORECAST_FALLBACK -> MET_NORWAY_CACHE_TTL_MS
+        WeatherDataSource.WEATHER_API_PRIMARY -> WEATHER_API_CACHE_TTL_MS
         WeatherDataSource.OPEN_METEO_FALLBACK,
         WeatherDataSource.LIVE_OPEN_METEO -> OPEN_METEO_CACHE_TTL_MS
         else -> WEATHER_CACHE_TTL_MS
@@ -205,23 +256,54 @@ object WeatherFusionEngine {
         forceRefresh: Boolean,
         @Suppress("UNUSED_PARAMETER") appContext: Context? = null
     ): FullWeatherBundle {
-        return fetchSequentialWithFallback(
+        return fetchAndReconcileWeather(
             latitude = latitude,
             longitude = longitude,
             forceRefresh = forceRefresh,
             nowMillis = { System.currentTimeMillis() },
-            primaryWeatherApi = {
+            primaryMetNorway = {
+                withTimeoutOrNull(MET_NORWAY_TIMEOUT_MS) {
+                    runCatching {
+                        val fetched = WeatherServiceClient.fetchWeatherBundleWithMetadata(
+                            latitude = latitude,
+                            longitude = longitude,
+                            forceRefresh = forceRefresh
+                        )
+                        WeatherProviderSnapshot(
+                            source = WeatherDataSource.MET_NORWAY_PRIMARY,
+                            providerName = "MET Norway",
+                            bundle = fetched.bundle,
+                            cloudCoverPercent = fetched.currentCloudCoverPercent,
+                            isObservation = false
+                        )
+                    }.onFailure { err ->
+                        recordProviderFailure(WeatherDataSource.MET_NORWAY_PRIMARY, System.currentTimeMillis())
+                        WeatherQualityValidator.logRejection(
+                            "MET Norway",
+                            err.message ?: err.javaClass.simpleName
+                        )
+                    }.getOrNull()
+                }
+            },
+            secondaryWeatherApi = {
                 if (!WeatherApiComClient.isKeyConfigured()) {
                     recordProviderFailure(WeatherDataSource.WEATHER_API_PRIMARY, System.currentTimeMillis(), httpCode = 401)
                     null
                 } else {
                     withTimeoutOrNull(WEATHER_API_TIMEOUT_MS) {
                         runCatching {
-                            WeatherApiComClient.fetchForecastWithMetadata(
+                            val fetched = WeatherApiComClient.fetchForecastWithMetadata(
                                 latitude = latitude,
                                 longitude = longitude,
                                 forceRefresh = forceRefresh
-                            ).bundle
+                            )
+                            WeatherProviderSnapshot(
+                                source = WeatherDataSource.WEATHER_API_PRIMARY,
+                                providerName = "WeatherAPI.com",
+                                bundle = fetched.bundle,
+                                cloudCoverPercent = fetched.currentCloudCoverPercent,
+                                isObservation = true
+                            )
                         }.onFailure { err ->
                             val httpCode = (err as? WeatherApiFetchException)?.httpCode
                             recordProviderFailure(
@@ -237,32 +319,22 @@ object WeatherFusionEngine {
                     }
                 }
             },
-            secondaryMetNorway = {
-                withTimeoutOrNull(MET_NORWAY_TIMEOUT_MS) {
-                    runCatching {
-                        WeatherServiceClient.fetchWeatherBundleWithMetadata(
-                            latitude = latitude,
-                            longitude = longitude,
-                            forceRefresh = forceRefresh
-                        ).bundle
-                    }.onFailure { err ->
-                        recordProviderFailure(WeatherDataSource.MET_NORWAY_PRIMARY, System.currentTimeMillis())
-                        WeatherQualityValidator.logRejection(
-                            "MET Norway",
-                            err.message ?: err.javaClass.simpleName
-                        )
-                    }.getOrNull()
-                }
-            },
             tertiaryOpenMeteo = {
                 withTimeoutOrNull(OPEN_METEO_TIMEOUT_MS) {
                     runCatching {
-                        OpenMeteoWeatherClient.fetchOpenMeteoWithMetadata(
+                        val fetched = OpenMeteoWeatherClient.fetchOpenMeteoWithMetadata(
                             latitude = latitude,
                             longitude = longitude,
                             forceRefresh = forceRefresh,
                             model = "best_match"
-                        ).bundle
+                        )
+                        WeatherProviderSnapshot(
+                            source = WeatherDataSource.OPEN_METEO_FALLBACK,
+                            providerName = "Open-Meteo",
+                            bundle = fetched.bundle,
+                            cloudCoverPercent = fetched.currentCloudCoverPercent,
+                            isObservation = false
+                        )
                     }.onFailure { err ->
                         recordProviderFailure(WeatherDataSource.OPEN_METEO_FALLBACK, System.currentTimeMillis())
                         WeatherQualityValidator.logRejection(
@@ -276,14 +348,14 @@ object WeatherFusionEngine {
         )
     }
 
-    internal suspend fun fetchSequentialWithFallback(
+    internal suspend fun fetchAndReconcileWeather(
         latitude: Double,
         longitude: Double,
         forceRefresh: Boolean,
         nowMillis: () -> Long = { System.currentTimeMillis() },
-        primaryWeatherApi: suspend () -> FullWeatherBundle? = { null },
-        secondaryMetNorway: suspend () -> FullWeatherBundle?,
-        tertiaryOpenMeteo: suspend () -> FullWeatherBundle?,
+        primaryMetNorway: suspend () -> WeatherProviderSnapshot?,
+        secondaryWeatherApi: suspend () -> WeatherProviderSnapshot? = { null },
+        tertiaryOpenMeteo: suspend () -> WeatherProviderSnapshot?,
         weatherApiConfigured: Boolean = true
     ): FullWeatherBundle {
         val startNow = nowMillis()
@@ -292,102 +364,512 @@ object WeatherFusionEngine {
         }
 
         val rejectionReasons = ArrayList<String>(3)
+        val shouldFetchMet = forceRefresh || !isProviderInBackoff(WeatherDataSource.MET_NORWAY_PRIMARY, startNow)
+        val shouldFetchWeatherApi = weatherApiConfigured &&
+            (forceRefresh || !isProviderInBackoff(WeatherDataSource.WEATHER_API_PRIMARY, startNow))
+        val shouldFetchOpenMeteo = forceRefresh || !isProviderInBackoff(WeatherDataSource.OPEN_METEO_FALLBACK, startNow)
 
-        fun tryAcceptBundle(
-            candidate: FullWeatherBundle?,
-            sourceName: String,
-            resolvedSource: WeatherDataSource,
-            sourceSummary: String
-        ): FullWeatherBundle? {
+        if (!shouldFetchMet) {
+            rejectionReasons.add("MET Norway: đang tạm nghỉ backoff")
+        }
+        if (!weatherApiConfigured) {
+            rejectionReasons.add("WeatherAPI.com: chưa cấu hình WEATHER_API_KEY")
+        } else if (!shouldFetchWeatherApi) {
+            rejectionReasons.add("WeatherAPI.com: đang tạm nghỉ backoff")
+        }
+        if (!shouldFetchOpenMeteo) {
+            rejectionReasons.add("Open-Meteo: đang tạm nghỉ backoff")
+        }
+
+        val (rawMet, rawWeatherApi, rawOpenMeteo) = coroutineScope {
+            val metDeferred = async { if (shouldFetchMet) primaryMetNorway() else null }
+            val wapiDeferred = async { if (shouldFetchWeatherApi) secondaryWeatherApi() else null }
+            val omDeferred = async { if (shouldFetchOpenMeteo) tertiaryOpenMeteo() else null }
+            Triple(metDeferred.await(), wapiDeferred.await(), omDeferred.await())
+        }
+
+        val validateNow = nowMillis()
+
+        fun validateSnapshot(
+            candidate: WeatherProviderSnapshot?,
+            expectedSource: WeatherDataSource,
+            providerName: String,
+            attempted: Boolean
+        ): WeatherProviderSnapshot? {
+            if (!attempted) return null
             if (candidate == null) {
-                rejectionReasons.add("$sourceName: không phản hồi hoặc thiếu dữ liệu")
-                WeatherQualityValidator.logRejection(sourceName, "null/missing response")
+                if (!isProviderInBackoff(expectedSource, validateNow)) {
+                    recordProviderFailure(expectedSource, validateNow)
+                }
+                rejectionReasons.add("$providerName: không phản hồi hoặc thiếu dữ liệu")
+                WeatherQualityValidator.logRejection(providerName, "null/missing response")
                 return null
             }
-            val fetchNow = nowMillis()
-            val normalized = candidate.copy(
-                source = resolvedSource,
-                sourceSummary = sourceSummary,
-                fetchedAtMillis = fetchNow
+            val normalizedBundle = candidate.bundle.copy(
+                source = expectedSource,
+                sourceSummary = providerName,
+                fetchedAtMillis = validateNow
             )
             return when (val check = WeatherQualityValidator.validateBundle(
-                bundle = normalized,
+                bundle = normalizedBundle,
                 requestedLatitude = latitude,
                 requestedLongitude = longitude,
-                nowMillis = fetchNow
+                nowMillis = validateNow
             )) {
                 is WeatherValidationResult.Valid -> {
-                    recordProviderSuccess(resolvedSource)
-                    putCachedBundle(latitude, longitude, check.bundle)
-                    check.bundle
+                    recordProviderSuccess(expectedSource)
+                    candidate.copy(
+                        source = expectedSource,
+                        providerName = providerName,
+                        bundle = check.bundle,
+                        cloudCoverPercent = candidate.cloudCoverPercent?.takeIf { it.isFinite() && it in 0f..100f }
+                    )
                 }
                 is WeatherValidationResult.Invalid -> {
                     val safeReason = WeatherQualityValidator.sanitizeDiagnosticMessage(check.reason)
-                    recordProviderFailure(resolvedSource, fetchNow)
-                    rejectionReasons.add("$sourceName: $safeReason")
-                    WeatherQualityValidator.logRejection(sourceName, safeReason)
+                    recordProviderFailure(expectedSource, validateNow)
+                    rejectionReasons.add("$providerName: $safeReason")
+                    WeatherQualityValidator.logRejection(providerName, safeReason)
                     null
                 }
             }
         }
 
-        // 1. PRIMARY: WeatherAPI.com (30m cache; skipped cleanly if key missing or in backoff unless forceRefresh)
-        if (!weatherApiConfigured) {
-            rejectionReasons.add("WeatherAPI.com: chưa cấu hình WEATHER_API_KEY")
-        } else if (!forceRefresh && isProviderInBackoff(WeatherDataSource.WEATHER_API_PRIMARY, startNow)) {
-            rejectionReasons.add("WeatherAPI.com: đang tạm nghỉ backoff")
-        } else {
-            val candidate = primaryWeatherApi()
-            val afterPrimaryNow = nowMillis()
-            if (candidate == null && !isProviderInBackoff(WeatherDataSource.WEATHER_API_PRIMARY, afterPrimaryNow)) {
-                recordProviderFailure(WeatherDataSource.WEATHER_API_PRIMARY, afterPrimaryNow)
+        val validMet = validateSnapshot(
+            candidate = rawMet,
+            expectedSource = WeatherDataSource.MET_NORWAY_PRIMARY,
+            providerName = "MET Norway",
+            attempted = shouldFetchMet
+        )
+        val validWeatherApi = validateSnapshot(
+            candidate = rawWeatherApi,
+            expectedSource = WeatherDataSource.WEATHER_API_PRIMARY,
+            providerName = "WeatherAPI.com",
+            attempted = shouldFetchWeatherApi
+        )
+        val validOpenMeteo = validateSnapshot(
+            candidate = rawOpenMeteo,
+            expectedSource = WeatherDataSource.OPEN_METEO_FALLBACK,
+            providerName = "Open-Meteo",
+            attempted = shouldFetchOpenMeteo
+        )
+
+        if (validMet == null && validWeatherApi == null && validOpenMeteo == null) {
+            val detail = rejectionReasons.joinToString(" | ").ifBlank {
+                "Không thể kết nối các nguồn dữ liệu thời tiết"
             }
-            tryAcceptBundle(
-                candidate = candidate,
-                sourceName = "WeatherAPI.com",
-                resolvedSource = WeatherDataSource.WEATHER_API_PRIMARY,
-                sourceSummary = "WeatherAPI.com"
-            )?.let { return it }
+            throw IllegalStateException("Không thể lấy dữ liệu thời tiết hợp lệ ($detail)")
         }
 
-        // 2. SECONDARY: MET Norway Locationforecast (60m cache)
-        if (!forceRefresh && isProviderInBackoff(WeatherDataSource.MET_NORWAY_PRIMARY, nowMillis())) {
-            rejectionReasons.add("MET Norway: đang tạm nghỉ backoff")
-        } else {
-            val candidate = secondaryMetNorway()
-            val afterMetNow = nowMillis()
-            if (candidate == null && !isProviderInBackoff(WeatherDataSource.MET_NORWAY_PRIMARY, afterMetNow)) {
-                recordProviderFailure(WeatherDataSource.MET_NORWAY_PRIMARY, afterMetNow)
+        val report = reconcileSnapshotsWithReport(
+            primaryMet = validMet,
+            secondaryWeatherApi = validWeatherApi,
+            tertiaryOpenMeteo = validOpenMeteo,
+            nowMillis = validateNow
+        )
+        putCachedBundle(latitude, longitude, report.bundle)
+        return report.bundle
+    }
+
+    /**
+     * Reconciles already-validated weather snapshots from:
+     * - 1. [primaryMet] (MET Norway — Primary)
+     * - 2. [secondaryWeatherApi] (WeatherAPI.com — Secondary 1)
+     * - 3. [tertiaryOpenMeteo] (Open-Meteo — Secondary 2)
+     *
+     * Rules:
+     * - Case 1 (all 3 agree): use MET Norway.
+     * - Case 2 (MET Norway + 1 secondary agree): prefer MET Norway if valid & fresh.
+     * - Case 3 (both secondaries agree, MET Norway differs significantly): replace that field
+     *   ONLY when MET Norway is missing, anomalous, or stale (> 90 minutes). Otherwise keep MET Norway.
+     * - Case 4 (all 3 differ): pick the single best valid value by freshness & priority (NO averaging).
+     * - Case 5 (1 or 2 APIs fail): continue with working sources following priority order.
+     * - UV strictly follows MET Norway -> WeatherAPI.com -> Open-Meteo -> null (never 0 when missing).
+     */
+    internal fun reconcileSnapshotsWithReport(
+        primaryMet: WeatherProviderSnapshot?,
+        secondaryWeatherApi: WeatherProviderSnapshot?,
+        tertiaryOpenMeteo: WeatherProviderSnapshot?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): WeatherReconciliationReport {
+        val ordered = listOfNotNull(primaryMet, secondaryWeatherApi, tertiaryOpenMeteo)
+        require(ordered.isNotEmpty()) { "Cần ít nhất một nguồn dữ liệu thời tiết hợp lệ" }
+
+        val anchor = ordered.first()
+        val resolvedSource = anchor.source
+        val isPrimaryActive = primaryMet != null
+        val isPrimaryFresh = primaryMet != null && isSnapshotFresh(primaryMet, nowMillis)
+
+        val replacedFields = LinkedHashMap<String, WeatherDataSource>()
+        val fieldOutcomes = LinkedHashMap<String, ReconciliationOutcome>()
+        val discrepancies = ArrayList<String>()
+
+        fun <T> reconcileField(
+            fieldName: String,
+            extractor: (WeatherProviderSnapshot) -> T?,
+            isValid: (T) -> Boolean,
+            agrees: (T, T) -> Boolean,
+            formatValue: (T) -> String = { it.toString() }
+        ): T? {
+            val metVal = primaryMet?.let(extractor)?.takeIf(isValid)
+            val wapiVal = secondaryWeatherApi?.let(extractor)?.takeIf(isValid)
+            val omVal = tertiaryOpenMeteo?.let(extractor)?.takeIf(isValid)
+
+            if (isPrimaryActive && metVal != null) {
+                val others = listOfNotNull(
+                    secondaryWeatherApi?.takeIf { wapiVal != null }?.let { it to wapiVal!! },
+                    tertiaryOpenMeteo?.takeIf { omVal != null }?.let { it to omVal!! }
+                )
+                if (others.isEmpty()) {
+                    fieldOutcomes[fieldName] = ReconciliationOutcome.SINGLE_SOURCE
+                    return metVal
+                }
+
+                val wapiAgrees = wapiVal != null && agrees(metVal, wapiVal)
+                val omAgrees = omVal != null && agrees(metVal, omVal)
+
+                // Case 1: All 3 agree
+                if (wapiVal != null && omVal != null && wapiAgrees && omAgrees) {
+                    fieldOutcomes[fieldName] = ReconciliationOutcome.ALL_THREE_AGREE
+                    return metVal
+                }
+
+                // Case 2: MET Norway + at least 1 secondary agree
+                if (wapiAgrees || omAgrees) {
+                    fieldOutcomes[fieldName] = ReconciliationOutcome.PRIMARY_WITH_SECONDARY_AGREEMENT
+                    if (wapiVal != null && omVal != null && wapiAgrees != omAgrees) {
+                        val outlier = if (!wapiAgrees) "WeatherAPI.com" else "Open-Meteo"
+                        discrepancies.add("$fieldName: $outlier khác MET Norway")
+                    }
+                    return metVal
+                }
+
+                // Case 3: Both secondaries agree with each other, MET Norway differs significantly
+                if (wapiVal != null && omVal != null && agrees(wapiVal, omVal)) {
+                    if (!isPrimaryFresh) {
+                        val chosenSnap = selectFreshPreferred(secondaryWeatherApi, tertiaryOpenMeteo, nowMillis)
+                        val chosenVal = if (chosenSnap === secondaryWeatherApi) wapiVal else omVal
+                        replacedFields[fieldName] = chosenSnap.source
+                        fieldOutcomes[fieldName] = ReconciliationOutcome.SECONDARIES_AGREE_PRIMARY_REPLACED
+                        discrepancies.add(
+                            "$fieldName: MET Norway cũ (${ageMinutes(primaryMet, nowMillis)}p), dùng ${chosenSnap.providerName}=${formatValue(chosenVal)}"
+                        )
+                        return chosenVal
+                    } else {
+                        fieldOutcomes[fieldName] = ReconciliationOutcome.SECONDARIES_AGREE_PRIMARY_KEPT_FRESH
+                        discrepancies.add(
+                            "$fieldName: giữ MET Norway=${formatValue(metVal)} (còn mới) dù nguồn phụ=${formatValue(wapiVal)}/${formatValue(omVal)}"
+                        )
+                        return metVal
+                    }
+                }
+
+                // Case 4: All available differ -> choose single best valid & fresh source (no averaging)
+                val best = selectBestValidSnapshot(
+                    candidates = buildList {
+                        add(primaryMet to metVal)
+                        if (wapiVal != null) add(secondaryWeatherApi to wapiVal)
+                        if (omVal != null) add(tertiaryOpenMeteo to omVal)
+                    },
+                    nowMillis = nowMillis
+                )
+                fieldOutcomes[fieldName] = ReconciliationOutcome.ALL_DIFFER_BEST_VALID_SELECTED
+                if (best.first.source != primaryMet.source) {
+                    replacedFields[fieldName] = best.first.source
+                    discrepancies.add("$fieldName: các nguồn khác biệt, chọn ${best.first.providerName}=${formatValue(best.second)}")
+                } else {
+                    discrepancies.add("$fieldName: các nguồn khác biệt, ưu tiên MET Norway=${formatValue(metVal)}")
+                }
+                return best.second
             }
-            tryAcceptBundle(
-                candidate = candidate,
-                sourceName = "MET Norway",
-                resolvedSource = WeatherDataSource.MET_NORWAY_PRIMARY,
-                sourceSummary = "MET Norway"
-            )?.let { return it }
+
+            // Primary missing this field or failed -> pick from valid secondaries in priority order
+            val fallbackCandidates = listOfNotNull(
+                secondaryWeatherApi?.takeIf { wapiVal != null }?.let { it to wapiVal!! },
+                tertiaryOpenMeteo?.takeIf { omVal != null }?.let { it to omVal!! }
+            )
+            if (fallbackCandidates.isEmpty()) {
+                return null
+            }
+            val bestFallback = selectBestValidSnapshot(fallbackCandidates, nowMillis)
+            if (isPrimaryActive) {
+                replacedFields[fieldName] = bestFallback.first.source
+            }
+            fieldOutcomes[fieldName] = ReconciliationOutcome.SECONDARY_ONLY_FALLBACK
+            return bestFallback.second
         }
 
-        // 3. TERTIARY: Open-Meteo best_match (60m cache)
-        if (!forceRefresh && isProviderInBackoff(WeatherDataSource.OPEN_METEO_FALLBACK, nowMillis())) {
-            rejectionReasons.add("Open-Meteo best_match: đang tạm nghỉ backoff")
-        } else {
-            val candidate = tertiaryOpenMeteo()
-            val afterOmNow = nowMillis()
-            if (candidate == null && !isProviderInBackoff(WeatherDataSource.OPEN_METEO_FALLBACK, afterOmNow)) {
-                recordProviderFailure(WeatherDataSource.OPEN_METEO_FALLBACK, afterOmNow)
-            }
-            tryAcceptBundle(
-                candidate = candidate,
-                sourceName = "Open-Meteo best_match",
-                resolvedSource = WeatherDataSource.OPEN_METEO_FALLBACK,
-                sourceSummary = "Open-Meteo best_match"
-            )?.let { return it }
+        // Reconcile core physical parameters field-by-field (NO mechanical averaging)
+        val tempC = reconcileField(
+            fieldName = "tempC",
+            extractor = { it.bundle.currentTempC },
+            isValid = { it in WeatherQualityValidator.MIN_VALID_TEMP_C..WeatherQualityValidator.MAX_VALID_TEMP_C },
+            agrees = { a, b -> abs(a - b) <= TEMP_AGREE_DELTA_C },
+            formatValue = { "${it}°C" }
+        ) ?: anchor.bundle.currentTempC
+
+        val apparentTempC = reconcileField(
+            fieldName = "apparentTempC",
+            extractor = { it.bundle.apparentTempC },
+            isValid = { it.isFinite() && it in -75f..75f },
+            agrees = { a, b -> abs(a - b) <= APPARENT_TEMP_AGREE_DELTA_C },
+            formatValue = { "${it}°C" }
+        )
+
+        val humidityPercent = reconcileField(
+            fieldName = "humidityPercent",
+            extractor = { it.bundle.humidityPercent },
+            isValid = { it in 0..100 },
+            agrees = { a, b -> abs(a - b) <= HUMIDITY_AGREE_DELTA_PCT },
+            formatValue = { "$it%" }
+        )
+
+        val windSpeedKmh = reconcileField(
+            fieldName = "windSpeedKmh",
+            extractor = { it.bundle.windSpeedKmh },
+            isValid = { it.isFinite() && it in 0f..250f },
+            agrees = { a, b -> abs(a - b) <= WIND_SPEED_AGREE_DELTA_KMH },
+            formatValue = { "${it}km/h" }
+        )
+
+        val windDirectionDeg = reconcileField(
+            fieldName = "windDirectionDeg",
+            extractor = { it.bundle.windDirectionDeg },
+            isValid = { it in 0..360 },
+            agrees = { a, b -> circularAngleDiffDeg(a, b) <= WIND_DIR_AGREE_DELTA_DEG },
+            formatValue = { "${it}°" }
+        )?.let { ((it % 360) + 360) % 360 }
+
+        val pressureHpa = reconcileField(
+            fieldName = "surfacePressureHpa",
+            extractor = { it.bundle.surfacePressureHpa },
+            isValid = { it.isFinite() && it in 850f..1085f },
+            agrees = { a, b -> abs(a - b) <= PRESSURE_AGREE_DELTA_HPA },
+            formatValue = { "${it}hPa" }
+        )
+
+        val precipitationMm = reconcileField(
+            fieldName = "precipitationMm",
+            extractor = { it.bundle.precipitationMm },
+            isValid = { it.isFinite() && it in 0f..500f },
+            agrees = { a, b -> abs(a - b) <= PRECIP_MM_AGREE_DELTA },
+            formatValue = { "${it}mm" }
+        )
+
+        val precipitationProbPercent = reconcileField(
+            fieldName = "precipitationProbPercent",
+            extractor = { it.bundle.precipitationProbPercent },
+            isValid = { it in 0..100 },
+            agrees = { a, b -> abs(a - b) <= PRECIP_PROB_AGREE_DELTA_PCT },
+            formatValue = { "$it%" }
+        )
+
+        // Cross-check cloud cover (validated metadata, not stored as separate FullWeatherBundle column)
+        reconcileField(
+            fieldName = "cloudCoverPercent",
+            extractor = { it.cloudCoverPercent },
+            isValid = { it.isFinite() && it in 0f..100f },
+            agrees = { a, b -> abs(a - b) <= CLOUD_COVER_AGREE_DELTA_PCT },
+            formatValue = { "${it}%" }
+        )
+
+        // Cross-check weather condition (WMO code + regime compatibility)
+        val reconciledCondition = reconcileField(
+            fieldName = "weatherCondition",
+            extractor = { snap -> Triple(snap.bundle.weatherCode, snap.bundle.isDay, snap.bundle.conditionLabel) },
+            isValid = { (code, _, label) -> WeatherQualityValidator.isSupportedWmoCode(code) && label.isNotBlank() },
+            agrees = { a, b ->
+                val regA = regimeOfWmo(a.first)
+                val regB = regimeOfWmo(b.first)
+                if (regA != regB) false
+                else if (regA == WeatherRegime.DRY) abs(canonicalCloudCoverForWmo(a.first) - canonicalCloudCoverForWmo(b.first)) <= 35f
+                else true
+            },
+            formatValue = { "WMO ${it.first}" }
+        ) ?: Triple(anchor.bundle.weatherCode, anchor.bundle.isDay, anchor.bundle.conditionLabel)
+
+        // UV strict priority: MET Norway -> WeatherAPI.com -> Open-Meteo -> null (never fabricate, never turn null into 0)
+        val uvMatch = ordered.firstNotNullOfOrNull { snap ->
+            snap.bundle.uvIndex
+                ?.takeIf { it.isFinite() && it in 0f..18f }
+                ?.let { uv -> snap.source to uv }
+        }
+        val uvSource = uvMatch?.first
+        val uvIndex = uvMatch?.second
+        if (uvSource != null && uvSource != resolvedSource) {
+            replacedFields["uvIndex"] = uvSource
         }
 
-        val detail = rejectionReasons.joinToString(" | ").ifBlank {
-            "Không thể kết nối các nguồn dữ liệu thời tiết"
+        // Sunrise / Sunset fallback (MET Norway compact omits astro times)
+        val sunriseLabel = ordered.firstNotNullOfOrNull { snap ->
+            snap.bundle.sunriseLabel.takeIf { it.isNotBlank() && it != "--:--" }
+        } ?: "--:--"
+        val sunsetLabel = ordered.firstNotNullOfOrNull { snap ->
+            snap.bundle.sunsetLabel.takeIf { it.isNotBlank() && it != "--:--" }
+        } ?: "--:--"
+
+        // Hourly & Daily anchored by highest priority valid source, filling only missing UV/astro fields
+        val enrichedHourly = enrichHourlyFromSecondaries(
+            anchor = anchor.bundle.hourly,
+            secondary1 = secondaryWeatherApi?.bundle?.hourly.orEmpty().takeIf { anchor.source != WeatherDataSource.WEATHER_API_PRIMARY }.orEmpty(),
+            secondary2 = tertiaryOpenMeteo?.bundle?.hourly.orEmpty().takeIf { anchor.source != WeatherDataSource.OPEN_METEO_FALLBACK }.orEmpty()
+        )
+        val enrichedDaily = enrichDailyFromSecondaries(
+            anchor = anchor.bundle.daily,
+            secondary1 = secondaryWeatherApi?.bundle?.daily.orEmpty().takeIf { anchor.source != WeatherDataSource.WEATHER_API_PRIMARY }.orEmpty(),
+            secondary2 = tertiaryOpenMeteo?.bundle?.daily.orEmpty().takeIf { anchor.source != WeatherDataSource.OPEN_METEO_FALLBACK }.orEmpty()
+        )
+
+        val todayDaily = enrichedDaily.firstOrNull()
+        val rawHigh = todayDaily?.maxTempC?.roundToInt()
+            ?: enrichedHourly.take(24).takeIf { it.isNotEmpty() }?.maxOfOrNull { it.tempC.roundToInt() }
+            ?: anchor.bundle.highTempC
+        val rawLow = todayDaily?.minTempC?.roundToInt()
+            ?: enrichedHourly.take(24).takeIf { it.isNotEmpty() }?.minOfOrNull { it.tempC.roundToInt() }
+            ?: anchor.bundle.lowTempC
+        val highTempC = rawHigh?.let { maxOf(tempC, it) }
+        val lowTempC = rawLow?.let { minOf(tempC, it) }
+
+        val activeSources = ordered.map { it.source }
+        val crossCheckNames = ordered.drop(1).map { it.providerName }
+        val uvProviderLabel = ordered.firstOrNull { it.source == uvSource }?.providerName
+        val summaryParts = ArrayList<String>(3)
+        summaryParts.add(anchor.providerName)
+        if (crossCheckNames.isNotEmpty()) {
+            summaryParts.add("Đối chiếu ${crossCheckNames.joinToString(", ")}")
         }
-        throw IllegalStateException("Không thể lấy dữ liệu thời tiết hợp lệ ($detail)")
+        if (uvProviderLabel != null && uvSource != resolvedSource) {
+            summaryParts.add("UV: $uvProviderLabel")
+        }
+        val sourceSummary = summaryParts.joinToString(" • ")
+
+        val reconciledBundle = FullWeatherBundle(
+            currentTempC = tempC,
+            apparentTempC = apparentTempC,
+            highTempC = highTempC,
+            lowTempC = lowTempC,
+            humidityPercent = humidityPercent,
+            windSpeedKmh = windSpeedKmh,
+            windDirectionDeg = windDirectionDeg,
+            surfacePressureHpa = pressureHpa,
+            precipitationProbPercent = precipitationProbPercent,
+            precipitationMm = precipitationMm,
+            uvIndex = uvIndex,
+            sunriseLabel = sunriseLabel,
+            sunsetLabel = sunsetLabel,
+            weatherCode = reconciledCondition.first,
+            isDay = reconciledCondition.second,
+            conditionLabel = reconciledCondition.third,
+            source = resolvedSource,
+            sourceSummary = sourceSummary,
+            hourly = enrichedHourly,
+            daily = enrichedDaily,
+            latitude = anchor.bundle.latitude,
+            longitude = anchor.bundle.longitude,
+            validAtMillis = anchor.bundle.validAtMillis,
+            fetchedAtMillis = nowMillis
+        )
+
+        return WeatherReconciliationReport(
+            bundle = reconciledBundle,
+            activeSources = activeSources,
+            uvSource = uvSource,
+            replacedFields = replacedFields,
+            fieldOutcomes = fieldOutcomes,
+            discrepancies = discrepancies
+        )
+    }
+
+    private fun isSnapshotFresh(snapshot: WeatherProviderSnapshot, nowMillis: Long): Boolean {
+        val ageMs = nowMillis - snapshot.bundle.validAtMillis
+        return ageMs in -WeatherQualityValidator.FORECAST_MAX_FUTURE_LEAD_MS..PRIMARY_STALE_FOR_OVERRIDE_MS
+    }
+
+    private fun ageMinutes(snapshot: WeatherProviderSnapshot, nowMillis: Long): Long {
+        return ((nowMillis - snapshot.bundle.validAtMillis) / 60_000L).coerceAtLeast(0L)
+    }
+
+    private fun selectFreshPreferred(
+        first: WeatherProviderSnapshot,
+        second: WeatherProviderSnapshot,
+        nowMillis: Long
+    ): WeatherProviderSnapshot {
+        val firstFresh = isSnapshotFresh(first, nowMillis)
+        val secondFresh = isSnapshotFresh(second, nowMillis)
+        return when {
+            firstFresh && !secondFresh -> first
+            secondFresh && !firstFresh -> second
+            else -> first // Respect priority order (WeatherAPI.com > Open-Meteo)
+        }
+    }
+
+    private fun <T> selectBestValidSnapshot(
+        candidates: List<Pair<WeatherProviderSnapshot, T>>,
+        nowMillis: Long
+    ): Pair<WeatherProviderSnapshot, T> {
+        val fresh = candidates.filter { isSnapshotFresh(it.first, nowMillis) }
+        val pool = fresh.ifEmpty { candidates }
+        return pool.first() // Order is strictly MET Norway -> WeatherAPI.com -> Open-Meteo
+    }
+
+    private fun circularAngleDiffDeg(a: Int, b: Int): Int {
+        val diff = abs(a - b) % 360
+        return minOf(diff, 360 - diff)
+    }
+
+    private fun enrichHourlyFromSecondaries(
+        anchor: List<HourlyForecastPoint>,
+        secondary1: List<HourlyForecastPoint>,
+        secondary2: List<HourlyForecastPoint>
+    ): List<HourlyForecastPoint> {
+        if (anchor.isEmpty()) {
+            return secondary1.ifEmpty { secondary2 }.take(24)
+        }
+        val sec1ByHour = secondary1.associateBy { it.isoTime.take(13) }
+        val sec2ByHour = secondary2.associateBy { it.isoTime.take(13) }
+        return anchor.take(24).map { base ->
+            val key = base.isoTime.take(13)
+            val s1 = sec1ByHour[key]
+            val s2 = sec2ByHour[key]
+            val uv = if (base.uvIndex > 0f) {
+                base.uvIndex
+            } else {
+                listOfNotNull(s1?.uvIndex, s2?.uvIndex).firstOrNull { it.isFinite() && it in 0.001f..18f } ?: 0f
+            }
+            if (uv == base.uvIndex) base else base.copy(uvIndex = uv)
+        }
+    }
+
+    private fun enrichDailyFromSecondaries(
+        anchor: List<DailyForecastPoint>,
+        secondary1: List<DailyForecastPoint>,
+        secondary2: List<DailyForecastPoint>
+    ): List<DailyForecastPoint> {
+        if (anchor.isEmpty()) {
+            return secondary1.ifEmpty { secondary2 }
+        }
+        val sec1ByDate = secondary1.associateBy { it.isoDate }
+        val sec2ByDate = secondary2.associateBy { it.isoDate }
+        return anchor.map { base ->
+            val s1 = sec1ByDate[base.isoDate]
+            val s2 = sec2ByDate[base.isoDate]
+            val sunrise = base.sunriseLabel.takeIf { it.isNotBlank() && it != "--:--" }
+                ?: listOfNotNull(s1?.sunriseLabel, s2?.sunriseLabel).firstOrNull { it.isNotBlank() && it != "--:--" }
+                ?: "--:--"
+            val sunset = base.sunsetLabel.takeIf { it.isNotBlank() && it != "--:--" }
+                ?: listOfNotNull(s1?.sunsetLabel, s2?.sunsetLabel).firstOrNull { it.isNotBlank() && it != "--:--" }
+                ?: "--:--"
+            val uvMax = if (base.uvIndexMax > 0f) {
+                base.uvIndexMax
+            } else {
+                listOfNotNull(s1?.uvIndexMax, s2?.uvIndexMax).firstOrNull { it.isFinite() && it in 0.001f..18f } ?: 0f
+            }
+            if (sunrise == base.sunriseLabel && sunset == base.sunsetLabel && uvMax == base.uvIndexMax) {
+                base
+            } else {
+                base.copy(sunriseLabel = sunrise, sunsetLabel = sunset, uvIndexMax = uvMax)
+            }
+        }
     }
 
     fun fuseWeatherData(
