@@ -322,7 +322,6 @@ object BevelHudWidgetRenderer {
             drawAnimatedPart = false
         )
         drawOuterNotchHighlights(canvas, layout, state)
-        canvas.restore()
 
         // 2. Left diagonal-cut Clock Chamber
         drawLeftClockChamber(canvas, layout, state, fonts, animTimeSec, clockFlipProgress)
@@ -338,6 +337,7 @@ object BevelHudWidgetRenderer {
         if (layout.hasBottomTabs) {
             drawBottomParallelogramTabs(canvas, layout, state, fonts, animTimeSec)
         }
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

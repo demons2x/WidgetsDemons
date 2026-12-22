@@ -310,7 +310,6 @@ object SplitHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
-        canvas.restore()
 
         // 2. Vertical Dividers separating the 3 columns
         drawHairlineDivider(canvas, layout.divider1X, layout.leftCol.top + 8f, layout.divider1X, layout.leftCol.bottom - 8f)
@@ -328,6 +327,7 @@ object SplitHudWidgetRenderer {
         if (state.customization.showWeatherSection) {
             drawRightWeatherCard(canvas, layout, state, fonts, animTimeSec, includeWeatherLayer, includeWeatherEffects)
         }
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

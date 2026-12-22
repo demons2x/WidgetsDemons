@@ -200,4 +200,191 @@ class HonorGlassModeTest {
         val pinPreview = SystemHudWidgetProvider.buildPinPreviewRemoteViews(context, state)
         assertEquals(R.layout.widget_system_hud, pinPreview.layoutId)
     }
+
+    @Test
+    fun `Honor RemoteViews root background matches exact corner radius across 0 to 48 dp on apply and reapply`() {
+        HonorGlassMode.deviceOverrideForTests = true
+        HonorGlassMode.setEnabled(context, true)
+        val parent = FrameLayout(context)
+        val stops = listOf(0, 1, 4, 12, 24, 36, 48)
+        val density = context.resources.displayMetrics.density
+
+        fun assertRootRadius(views: RemoteViews, root: View, expectedDp: Int, label: String) {
+            assertEquals("$label root id", android.R.id.background, root.id)
+            assertEquals("$label tag", HonorGlassMode.TAG_BACKGROUND_LAYER, root.tag)
+            assertTrue("$label clipToOutline", root.clipToOutline)
+            val gd = root.background as? android.graphics.drawable.GradientDrawable
+            assertNotNull("$label background must be GradientDrawable", gd)
+            val expectedPx = expectedDp * density
+            assertEquals("$label cornerRadius at ${expectedDp}dp", expectedPx, gd!!.cornerRadius, 0.5f)
+            val outline = android.graphics.Outline()
+            if (gd.bounds.isEmpty) {
+                gd.setBounds(0, 0, 400, 200)
+            }
+            gd.getOutline(outline)
+            if (expectedDp > 0) {
+                assertTrue("$label outline radius > 0 at ${expectedDp}dp", outline.radius > 0f)
+            } else {
+                assertEquals("$label outline radius must be 0 at 0dp", 0f, outline.radius, 0.5f)
+            }
+            // Prevent unused warning on views
+            assertTrue(views.layoutId != 0)
+        }
+
+        // Verify fresh inflate across all stops for Combo + HTC Flip
+        for (dp in stops) {
+            val state = HudTelemetryState(
+                currentTempC = 28,
+                isDay = true,
+                customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = dp)
+            )
+            val comboViews = SystemHudWidgetProvider.buildRemoteViews(context, state)
+            assertEquals(R.layout.widget_system_hud_hg, comboViews.layoutId)
+            assertRootRadius(comboViews, comboViews.apply(context, parent), dp, "COMBO_5X2")
+
+            val htcViews = com.example.widget.WidgetCoordinator.buildPresetRemoteViews(
+                appContext = context,
+                providerClass = com.example.widget.HtcFlipWidgetProvider::class.java,
+                preset = com.example.model.WidgetPresetStyle.HTC_FLIP,
+                state = state,
+                targetAspect = 2.05f,
+                renderedUri = null
+            )
+            assertEquals(R.layout.widget_style_simple_hg, htcViews.layoutId)
+            assertRootRadius(htcViews, htcViews.apply(context, parent), dp, "HTC_FLIP")
+        }
+
+        // Verify reapply transitions: 24 -> 0 -> 48 -> 12 -> 24 without leaving stale radius
+        val sequence = listOf(24, 0, 48, 12, 24)
+        val initial = SystemHudWidgetProvider.buildRemoteViews(
+            context,
+            HudTelemetryState(customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = sequence.first()))
+        )
+        val reusedRoot = initial.apply(context, parent)
+        for (dp in sequence) {
+            val updated = SystemHudWidgetProvider.buildRemoteViews(
+                context,
+                HudTelemetryState(customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = dp))
+            )
+            updated.reapply(context, reusedRoot)
+            assertRootRadius(updated, reusedRoot, dp, "REAPPLY")
+        }
+    }
+
+    @Test
+    fun `Honor applyRootCornerBackground overrides hardcoded 24dp XML default on partial RemoteViews`() {
+        val parent = FrameLayout(context)
+        val density = context.resources.displayMetrics.density
+
+        // Inflate raw _hg XML (starts at hardcoded 24dp)
+        val initial = RemoteViews(context.packageName, R.layout.widget_system_hud_hg)
+        val root = initial.apply(context, parent)
+        val initialGd = root.background as android.graphics.drawable.GradientDrawable
+        assertEquals(24f * density, initialGd.cornerRadius, 0.5f)
+
+        // Apply partial RemoteViews carrying only applyRootCornerBackground(48)
+        val partial48 = RemoteViews(context.packageName, R.layout.widget_system_hud_hg).apply {
+            HonorGlassMode.applyRootCornerBackground(this, 48)
+        }
+        partial48.reapply(context, root)
+        assertEquals(48f * density, (root.background as android.graphics.drawable.GradientDrawable).cornerRadius, 0.5f)
+
+        // Partial override back to 0dp
+        val partial0 = RemoteViews(context.packageName, R.layout.widget_system_hud_hg).apply {
+            HonorGlassMode.applyRootCornerBackground(this, 0)
+        }
+        partial0.reapply(context, root)
+        assertEquals(0f, (root.background as android.graphics.drawable.GradientDrawable).cornerRadius, 0.5f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `all 11 Combo providers apply Honor root corner radius consistently`() {
+        HonorGlassMode.deviceOverrideForTests = true
+        HonorGlassMode.setEnabled(context, true)
+        val parent = FrameLayout(context)
+        val density = context.resources.displayMetrics.density
+        val state = HudTelemetryState(
+            currentTempC = 30,
+            isDay = true,
+            customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = 36)
+        )
+        val allComboViews = listOf(
+            "COMBO" to SystemHudWidgetProvider.buildRemoteViews(context, state),
+            "HEX" to com.example.widget.HexHudWidgetProvider.buildRemoteViews(context, state),
+            "CAPSULE" to com.example.widget.CapsuleHudWidgetProvider.buildRemoteViews(context, state),
+            "SPLIT" to com.example.widget.SplitHudWidgetProvider.buildRemoteViews(context, state),
+            "SCURVE" to com.example.widget.SCurveHudWidgetProvider.buildRemoteViews(context, state),
+            "RING_GRID" to com.example.widget.RingGridHudWidgetProvider.buildRemoteViews(context, state),
+            "BEVEL" to com.example.widget.BevelHudWidgetProvider.buildRemoteViews(context, state),
+            "CIRCUIT_ARCH" to com.example.widget.CircuitArchHudWidgetProvider.buildRemoteViews(context, state),
+            "ORB_GLASS" to com.example.widget.OrbGlassHudWidgetProvider.buildRemoteViews(context, state),
+            "BENTO" to com.example.widget.BentoHudWidgetProvider.buildRemoteViews(context, state),
+            "PANEL_PILL" to com.example.widget.PanelPillHudWidgetProvider.buildRemoteViews(context, state)
+        )
+        for ((name, views) in allComboViews) {
+            val root = views.apply(context, parent)
+            val gd = root.background as android.graphics.drawable.GradientDrawable
+            assertEquals("$name cornerRadius", 36f * density, gd.cornerRadius, 0.5f)
+            assertTrue("$name clipToOutline", root.clipToOutline)
+        }
+    }
+
+    @Test
+    fun `switching between Custom Drawn and Honor Glass preserves configured corner radius`() {
+        HonorGlassMode.deviceOverrideForTests = true
+        val parent = FrameLayout(context)
+        val density = context.resources.displayMetrics.density
+        val state = HudTelemetryState(
+            currentTempC = 29,
+            isDay = true,
+            customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = 12)
+        )
+
+        HonorGlassMode.setEnabled(context, false)
+        val customViews = SystemHudWidgetProvider.buildRemoteViews(context, state)
+        assertEquals(R.layout.widget_system_hud, customViews.layoutId)
+
+        HonorGlassMode.setEnabled(context, true)
+        val honorViews = SystemHudWidgetProvider.buildRemoteViews(context, state)
+        assertEquals(R.layout.widget_system_hud_hg, honorViews.layoutId)
+        val honorRoot = honorViews.apply(context, parent)
+        assertEquals(12f * density, (honorRoot.background as android.graphics.drawable.GradientDrawable).cornerRadius, 0.5f)
+
+        HonorGlassMode.setEnabled(context, false)
+        val restoredViews = SystemHudWidgetProvider.buildRemoteViews(context, state)
+        assertEquals(R.layout.widget_system_hud, restoredViews.layoutId)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `Honor outer glass suppression clips foreground content strictly inside 48dp outer corner arc`() {
+        val presets = listOf(
+            com.example.model.WidgetPresetStyle.COMBO_5X2,
+            com.example.model.WidgetPresetStyle.CAPSULE_GLASS_5X2,
+            com.example.model.WidgetPresetStyle.RING_GRID_GLASS_5X2,
+            com.example.model.WidgetPresetStyle.BEVEL_GLASS_5X2,
+            com.example.model.WidgetPresetStyle.SPLIT_GLASS_5X2,
+            com.example.model.WidgetPresetStyle.PANEL_PILL_GLASS_5X2,
+            com.example.model.WidgetPresetStyle.HTC_FLIP
+        )
+        val state48 = HudTelemetryState(
+            currentTempC = 28,
+            isDay = true,
+            panelOpacity = 0.25f,
+            customization = com.example.model.WidgetCustomizationConfig(widgetCornerRadiusDp = 48)
+        )
+
+        for (preset in presets) {
+            val bmp = HonorGlassMode.withOuterGlassSuppressed(true) {
+                com.example.widget.PresetWidgetRenderer.renderPresetBitmap(context, state48, preset, 600, 240)
+            }
+            // Extreme corner pixels far outside the 48dp rounded arc must stay completely transparent
+            assertEquals("$preset top-left corner alpha must be 0 in Honor mode", 0, Color.alpha(bmp.getPixel(4, 4)))
+            assertEquals("$preset top-right corner alpha must be 0 in Honor mode", 0, Color.alpha(bmp.getPixel(595, 4)))
+            assertEquals("$preset bottom-left corner alpha must be 0 in Honor mode", 0, Color.alpha(bmp.getPixel(4, 235)))
+            assertEquals("$preset bottom-right corner alpha must be 0 in Honor mode", 0, Color.alpha(bmp.getPixel(595, 235)))
+            bmp.recycle()
+        }
+    }
 }

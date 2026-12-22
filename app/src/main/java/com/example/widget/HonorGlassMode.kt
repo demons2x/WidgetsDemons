@@ -152,6 +152,20 @@ object HonorGlassMode {
         }
     }
 
+    /**
+     * Applies the exact rounded-corner transparent backdrop drawable (`0..48 dp`) to
+     * Honor Launcher's `@android:id/background` (`card_background_layer=1`) container.
+     * Calling this on both full and partial RemoteViews updates prevents the launcher from
+     * reverting to the XML default (`bg_honor_glass_root` = 24 dp) after re-inflation.
+     */
+    fun applyRootCornerBackground(views: android.widget.RemoteViews, cornerRadiusDp: Int) {
+        views.setInt(
+            android.R.id.background,
+            "setBackgroundResource",
+            resolveRootBackgroundRes(cornerRadiusDp)
+        )
+    }
+
     @Suppress("unused")
     internal fun resetForTests() {
         deviceOverrideForTests = null

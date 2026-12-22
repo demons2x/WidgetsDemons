@@ -323,7 +323,6 @@ object RingGridHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
-        canvas.restore()
 
         // 2. Left sculpted chamber (Clock + vertical divider + Weather)
         drawLeftChamber(
@@ -347,6 +346,7 @@ object RingGridHudWidgetRenderer {
                 animTimeSec = animTimeSec
             )
         }
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

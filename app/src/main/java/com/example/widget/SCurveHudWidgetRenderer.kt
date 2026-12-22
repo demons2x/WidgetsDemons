@@ -351,8 +351,12 @@ object SCurveHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
+        // 5. Bottom Dock: 4 Circular-Ring Capsule Pills + Labels + Mandatory Secondary Specs
+        drawBottomDockPills(canvas, layout, state, fonts, animTimeSec)
         canvas.restore()
 
+        canvas.save()
+        canvas.clipPath(topShellPath)
         // 3. Left S-Curve Clock Chamber + Clock, Dates, Location Pill
         drawLeftSCurveClockChamber(canvas, layout, state, fonts, animTimeSec, clockFlipProgress)
 
@@ -361,9 +365,7 @@ object SCurveHudWidgetRenderer {
         if (state.customization.showWeatherSection) {
             drawRightWeatherCard(canvas, layout, state, fonts, animTimeSec, includeWeatherLayer, includeWeatherEffects)
         }
-
-        // 5. Bottom Dock: 4 Circular-Ring Capsule Pills + Labels + Mandatory Secondary Specs
-        drawBottomDockPills(canvas, layout, state, fonts, animTimeSec)
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

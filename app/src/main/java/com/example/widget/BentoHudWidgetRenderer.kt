@@ -386,7 +386,6 @@ object BentoHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
-        canvas.restore()
 
         val glass = 0.85f
         val fontScale = state.customization.fontScale.coerceIn(0.85f, 1.15f)
@@ -498,6 +497,7 @@ object BentoHudWidgetRenderer {
         pText.setShadowLayer(3f, 0f, 1f, Color.argb(105, 0, 0, 0))
         canvas.drawText(state.locationName, textLeft + 38f, locY, pText)
         pText.clearShadowLayer()
+        canvas.restore()
     }
 
     private fun drawTopRightWeatherCard(

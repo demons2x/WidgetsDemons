@@ -471,11 +471,7 @@ internal class ComboHudWidgetHost(
 
         return RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
             if (honorActive) {
-                setInt(
-                    android.R.id.background,
-                    "setBackgroundResource",
-                    HonorGlassMode.resolveRootBackgroundRes(state.customization.widgetCornerRadiusDp)
-                )
+                HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
             }
             if (renderedImageUri != null) {
                 setImageViewUri(R.id.hud_widget_image, renderedImageUri)
@@ -691,6 +687,9 @@ internal class ComboHudWidgetHost(
             var fallbackBitmap: Bitmap? = null
             try {
                 val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
+                    if (honorActive) {
+                        HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
+                    }
                     if (highResUri != null) {
                         setImageViewUri(R.id.hud_widget_image, highResUri)
                     } else {

@@ -356,6 +356,8 @@ object HexHudWidgetRenderer {
             includeAnimatedSky = false
         )
 
+        canvas.save()
+        canvas.clipPath(chamberOutline)
         // 2. Flip Clock (or configured ClockStyle)
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
 
@@ -364,8 +366,6 @@ object HexHudWidgetRenderer {
 
         // 4. Right Weather Wing Sub-Card + Clipped Effects (under icon/temp/pills) + Weather Scene + Temp
         if (state.customization.showWeatherSection) {
-            canvas.save()
-            canvas.clipPath(chamberOutline)
             drawWeatherWing(
                 canvas = canvas,
                 layout = layout,
@@ -375,10 +375,10 @@ object HexHudWidgetRenderer {
                 includeWeatherScene = includeWeatherLayer,
                 includeWeatherEffects = renderAnimatedFx
             )
-            canvas.restore()
         } else {
             drawWeatherRefreshPill(canvas, layout.frameRight - 14f, layout.frameTop + 6f, state, fonts)
         }
+        canvas.restore()
 
         // 5. Bottom Liquid Glass Dock Shelf & 4 Compact Hexagonal System Monitor Modules
         drawBottomHexModules(canvas, layout, state, fonts, 0f)

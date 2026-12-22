@@ -836,16 +836,21 @@ fun WidgetCornerRadiusControl(
                 )
             }
 
+            var latestSliderDp by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableIntStateOf(clampedDp)
+            }
+            latestSliderDp = clampedDp
             Slider(
                 value = clampedDp.toFloat(),
                 onValueChange = { raw ->
                     val next = WidgetCornerRadius.clampDp(raw)
+                    latestSliderDp = next
                     if (next != clampedDp) {
                         onCornerRadiusPreview(next)
                     }
                 },
                 onValueChangeFinished = {
-                    onCornerRadiusCommit(clampedDp, true)
+                    onCornerRadiusCommit(latestSliderDp, true)
                 },
                 valueRange = WidgetCornerRadius.MIN_DP.toFloat()..WidgetCornerRadius.MAX_DP.toFloat(),
                 colors = glassSliderColors(),

@@ -457,10 +457,10 @@ object HudWidgetRenderer {
             animTimeSec = 0f,
             includeAnimatedSky = false
         )
+        canvas.save()
+        canvas.clipPath(outerPath)
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
         if (state.customization.showWeatherSection) {
-            canvas.save()
-            canvas.clipPath(outerPath)
             drawWeatherSection(
                 canvas = canvas,
                 layout = layout,
@@ -470,10 +470,10 @@ object HudWidgetRenderer {
                 includeWeatherScene = includeWeatherLayer,
                 includeWeatherEffects = renderAnimatedFx
             )
-            canvas.restore()
         }
         drawDateAndLocation(canvas, layout, state, fonts)
         drawBottomGauges(canvas, layout, state, fonts, 0f)
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

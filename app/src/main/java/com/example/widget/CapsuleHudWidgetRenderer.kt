@@ -377,7 +377,6 @@ object CapsuleHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
-        canvas.restore()
 
         // 2. Flip Clock (supporting all ClockStyle modes & seconds toggle)
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
@@ -387,8 +386,6 @@ object CapsuleHudWidgetRenderer {
 
         // 4. Open Weather Scene + Clipped Effects (under icon/temp/pills) + 3D Liquid Glass Temp + Pills
         if (state.customization.showWeatherSection) {
-            canvas.save()
-            canvas.clipPath(outerPath)
             drawOpenWeatherSection(
                 canvas = canvas,
                 layout = layout,
@@ -398,13 +395,13 @@ object CapsuleHudWidgetRenderer {
                 includeWeatherScene = includeWeatherLayer,
                 includeWeatherEffects = renderAnimatedFx
             )
-            canvas.restore()
         } else {
             drawWeatherRefreshPill(canvas, layout.contentRight, layout.contentTop - 4f, state, fonts)
         }
 
         // 5. Bottom 4 Glowing Liquid Glass Capsule Progress Bars + Tab Labels & Specs
         drawBottomCapsuleModules(canvas, layout, state, fonts, 0f)
+        canvas.restore()
 
         canvas.restore()
         canvas.drawFilter = prevFilter

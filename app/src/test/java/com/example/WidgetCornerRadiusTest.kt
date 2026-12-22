@@ -187,4 +187,81 @@ class WidgetCornerRadiusTest {
             b48.recycle()
         }
     }
+
+    @Test
+    fun `snapshot diff detects corner radius changes in both Custom Drawn and Honor Glass modes`() {
+        for (honorActive in listOf(false, true)) {
+            val base = HudTelemetryState(
+                currentTempC = 30,
+                isDay = true,
+                customization = WidgetCustomizationConfig(widgetCornerRadiusDp = 0)
+            )
+            val updated = base.copy(
+                customization = base.customization.copy(widgetCornerRadiusDp = 48)
+            )
+            val snapA = ConditionalRenderingEngine.WidgetStateSnapshot.from(
+                state = base,
+                aspectRatio = 2.4f,
+                honorGlassActive = honorActive
+            )
+            val snapB = ConditionalRenderingEngine.WidgetStateSnapshot.from(
+                state = updated,
+                aspectRatio = 2.4f,
+                honorGlassActive = honorActive
+            )
+            assertEquals(
+                "Expected SETTINGS diff for honorGlassActive=$honorActive",
+                setOf(ConditionalRenderingEngine.StateField.SETTINGS),
+                ConditionalRenderingEngine.computeFieldDiff(snapA, snapB)
+            )
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `48dp corner clipping leaves outer corners transparent in both Custom Drawn and Honor Glass modes`() {
+        val state48 = HudTelemetryState(
+            currentTempC = 28,
+            isDay = true,
+            panelOpacity = 0.25f,
+            customization = WidgetCustomizationConfig(widgetCornerRadiusDp = 48)
+        )
+        val state0 = state48.copy(
+            customization = state48.customization.copy(widgetCornerRadiusDp = 0)
+        )
+        val rectangularPresets = listOf(
+            WidgetPresetStyle.COMBO_5X2,
+            WidgetPresetStyle.CAPSULE_GLASS_5X2,
+            WidgetPresetStyle.RING_GRID_GLASS_5X2,
+            WidgetPresetStyle.SPLIT_GLASS_5X2,
+            WidgetPresetStyle.PANEL_PILL_GLASS_5X2,
+            WidgetPresetStyle.HTC_FLIP
+        )
+
+        for (preset in rectangularPresets) {
+            // Custom Drawn mode: 48dp outer corners are clipped transparent; 0dp has drawn corner geometry
+            val custom0 = PresetWidgetRenderer.renderPresetBitmap(context, state0, preset, 600, 240)
+            val custom48 = PresetWidgetRenderer.renderPresetBitmap(context, state48, preset, 600, 240)
+            val honor48 = HonorGlassMode.withOuterGlassSuppressed(true) {
+                PresetWidgetRenderer.renderPresetBitmap(context, state48, preset, 600, 240)
+            }
+
+            assertEquals("$preset custom48 top-left must be transparent", 0, android.graphics.Color.alpha(custom48.getPixel(4, 4)))
+            assertEquals("$preset custom48 bottom-right must be transparent", 0, android.graphics.Color.alpha(custom48.getPixel(595, 235)))
+            assertEquals("$preset honor48 top-left must be transparent", 0, android.graphics.Color.alpha(honor48.getPixel(4, 4)))
+            assertEquals("$preset honor48 bottom-right must be transparent", 0, android.graphics.Color.alpha(honor48.getPixel(595, 235)))
+
+            var diff0vs48 = 0
+            for (y in 0 until 40) {
+                for (x in 0 until 40) {
+                    if (custom0.getPixel(x, y) != custom48.getPixel(x, y)) diff0vs48++
+                }
+            }
+            assertTrue("Expected $preset Custom Drawn corner pixels to differ 0dp vs 48dp", diff0vs48 > 0)
+
+            custom0.recycle()
+            custom48.recycle()
+            honor48.recycle()
+        }
+    }
 }

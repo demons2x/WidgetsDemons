@@ -401,11 +401,7 @@ object WidgetCoordinator {
 
         return RemoteViews(appContext.packageName, layoutRes).apply {
             if (honorActive) {
-                setInt(
-                    android.R.id.background,
-                    "setBackgroundResource",
-                    HonorGlassMode.resolveRootBackgroundRes(state.customization.widgetCornerRadiusDp)
-                )
+                HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
             }
             if (renderedUri != null) {
                 setImageViewUri(R.id.style_widget_image, renderedUri)

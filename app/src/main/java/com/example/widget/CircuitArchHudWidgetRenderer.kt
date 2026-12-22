@@ -561,7 +561,6 @@ object CircuitArchHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
-        canvas.restore()
 
         val glass = 0.85f
         drawSpecularStreak(canvas, b.left + b.width() * 0.40f, b.top, 160f, state.customization.accentColorArgb, glass)
@@ -757,6 +756,7 @@ object CircuitArchHudWidgetRenderer {
         val fmCity = pText.fontMetrics
         val cityBaseline = tmpRect.centerY() - (fmCity.ascent + fmCity.descent) * 0.5f
         canvas.drawText(state.locationName, tmpRect.left + 43f, cityBaseline, pText)
+        canvas.restore()
     }
 
     private fun drawClockMicroGrid(canvas: Canvas, rect: RectF, glass: Float) {
@@ -1047,6 +1047,8 @@ object CircuitArchHudWidgetRenderer {
         }
         if (enabledTabs.isEmpty()) return
 
+        canvas.save()
+        canvas.clipPath(gridShellPath)
         val pad = 22f
         val cellGap = 14f
         val cols = if (enabledTabs.size == 1) 1 else 2
@@ -1146,6 +1148,7 @@ object CircuitArchHudWidgetRenderer {
                 }
             }
         }
+        canvas.restore()
     }
 
     private inline fun drawGridRingTile(
