@@ -22,6 +22,7 @@ import com.example.model.AppThemeMode
 import com.example.model.CityOption
 import com.example.model.HudTelemetryState
 import com.example.model.WeatherEffectType
+import com.example.model.WidgetCornerRadius
 import com.example.model.WidgetCustomizationConfig
 import com.example.model.WidgetPresetStyle
 import com.example.model.WindSpeedUnit
@@ -91,6 +92,11 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile
     private var lastResumeGpsCheckElapsedMs: Long = 0L
+
+    private var cornerRadiusPersistJob: Job? = null
+
+    @Volatile
+    private var pendingCornerRadiusDp: Int? = null
 
     init {
         val cal = Calendar.getInstance()
@@ -371,7 +377,9 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                             windSpeedUnit = settings.windSpeedUnit,
                             themeMode = settings.themeMode,
                             panelOpacity = settings.panelOpacity,
-                            customization = settings.customization,
+                            customization = pendingCornerRadiusDp?.let { pending ->
+                                settings.customization.copy(widgetCornerRadiusDp = pending)
+                            } ?: settings.customization,
                             currentTempC = scoped.tempC,
                             apparentTempC = scopedBundle?.apparentTempC,
                             highTempC = scoped.highC,
@@ -797,9 +805,56 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateCustomization(config: WidgetCustomizationConfig) {
         viewModelScope.launch {
+            pendingCornerRadiusDp = null
+            cornerRadiusPersistJob?.cancel()
             repo.updateCustomization(config)
-            WidgetUpdateScheduler.requestWidgetUpdate(getApplication(), forceWeatherRefresh = false, reason = "customization")
+            val preloaded = _uiState.value.hudState.copy(customization = config)
+            WidgetUpdateScheduler.requestWidgetUpdate(
+                context = getApplication(),
+                forceWeatherRefresh = false,
+                allowNetworkWeatherFetch = false,
+                preloadedState = preloaded,
+                reason = "customization"
+            )
         }
+    }
+
+    /**
+     * Updates ONLY the global widget corner radius (0..48 dp).
+     * Updates UI state immediately for zero-lag feedback, debounces DataStore writes
+     * to prevent disk thrashing during rapid taps, and triggers a UI-only widget render
+     * (no weather API call, no GPS check, no hardware telemetry poll).
+     */
+    fun updateWidgetCornerRadius(cornerRadiusDp: Int, immediate: Boolean = false) {
+        val clamped = WidgetCornerRadius.clampDp(cornerRadiusDp)
+        pendingCornerRadiusDp = clamped
+        val updatedHudState = _uiState.value.hudState.let { cur ->
+            if (cur.customization.widgetCornerRadiusDp == clamped) cur
+            else cur.copy(customization = cur.customization.copy(widgetCornerRadiusDp = clamped))
+        }
+        _uiState.update { state ->
+            state.copy(hudState = updatedHudState)
+        }
+
+        cornerRadiusPersistJob?.cancel()
+        cornerRadiusPersistJob = viewModelScope.launch {
+            if (!immediate) {
+                delay(220L)
+            }
+            repo.updateWidgetCornerRadius(clamped)
+            pendingCornerRadiusDp = null
+            WidgetUpdateScheduler.requestWidgetUpdate(
+                context = getApplication(),
+                forceWeatherRefresh = false,
+                allowNetworkWeatherFetch = false,
+                preloadedState = _uiState.value.hudState,
+                reason = "corner_radius"
+            )
+        }
+    }
+
+    fun resetWidgetCornerRadius() {
+        updateWidgetCornerRadius(WidgetCornerRadius.DEFAULT_DP, immediate = true)
     }
 
     fun resetCustomization() {

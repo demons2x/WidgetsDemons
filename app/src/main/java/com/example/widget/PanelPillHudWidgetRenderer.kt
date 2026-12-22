@@ -328,7 +328,11 @@ object PanelPillHudWidgetRenderer {
         canvas.scale(scale, scale)
 
         // 1. Unified Outer Liquid Glass Shell
-        val shellCorner = 34f
+        val shellCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(layout.shellBounds.width(), layout.shellBounds.height()) * 0.48f
+        )
         shellPath.reset()
         shellPath.addRoundRect(layout.shellBounds, shellCorner, shellCorner, Path.Direction.CW)
 

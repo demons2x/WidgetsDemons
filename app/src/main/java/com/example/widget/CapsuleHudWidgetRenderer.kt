@@ -325,8 +325,13 @@ object CapsuleHudWidgetRenderer {
 
         // 1. Unified Rounded Liquid Glass Card Shell
         val shellBounds = RectF(layout.frameLeft, layout.frameTop, layout.frameRight, layout.frameBottom)
+        val shellCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(shellBounds.width(), shellBounds.height()) * 0.48f
+        )
         outerPath.reset()
-        outerPath.addRoundRect(shellBounds, 38f, 38f, Path.Direction.CW)
+        outerPath.addRoundRect(shellBounds, shellCorner, shellCorner, Path.Direction.CW)
 
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()

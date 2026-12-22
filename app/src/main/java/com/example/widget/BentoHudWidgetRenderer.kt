@@ -341,7 +341,11 @@ object BentoHudWidgetRenderer {
         clockFlipProgress: Float
     ) {
         val r = layout.leftCard
-        val corner = 32f
+        val corner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(r.width(), r.height()) * 0.48f
+        )
         leftPath.reset()
         leftPath.addRoundRect(r, corner, corner, Path.Direction.CW)
 
@@ -498,7 +502,11 @@ object BentoHudWidgetRenderer {
         includeWeatherEffects: Boolean
     ) {
         val w = layout.weatherCard
-        val corner = 28f
+        val corner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(w.width(), w.height()) * 0.48f
+        )
         weatherPath.reset()
         weatherPath.addRoundRect(w, corner, corner, Path.Direction.CW)
 

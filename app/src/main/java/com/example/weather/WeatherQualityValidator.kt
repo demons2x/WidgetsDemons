@@ -151,6 +151,7 @@ object WeatherQualityValidator {
         }
 
         val (maxPastAgeMs, maxFutureLeadMs) = when (bundle.source) {
+            WeatherDataSource.WEATHER_API_PRIMARY,
             WeatherDataSource.MET_NORWAY_PRIMARY,
             WeatherDataSource.OPEN_METEO_FALLBACK,
             WeatherDataSource.LIVE_OPEN_METEO,
@@ -204,7 +205,9 @@ object WeatherQualityValidator {
     }
 
     private val QUERY_COORD_REGEX =
-        Regex("(lat|lon|latitude|longitude)=[-+]?\\d+(?:\\.\\d+)?", RegexOption.IGNORE_CASE)
+        Regex("(lat|lon|latitude|longitude|q)=[-+]?\\d+(?:\\.\\d+)?(?:,[-+]?\\d+(?:\\.\\d+)?)?", RegexOption.IGNORE_CASE)
+    private val QUERY_SECRET_REGEX =
+        Regex("(key|api_key|apikey|appid|token)=[^&\\s]+", RegexOption.IGNORE_CASE)
     private val URL_QUERY_REGEX =
         Regex("(https?://[^\\s?]+)\\?[^\\s]+", RegexOption.IGNORE_CASE)
 
@@ -213,6 +216,7 @@ object WeatherQualityValidator {
         if (text.isBlank()) return "lỗi không xác định"
         return text
             .replace(URL_QUERY_REGEX) { "${it.groupValues[1]}?[redacted]" }
+            .replace(QUERY_SECRET_REGEX) { "${it.groupValues[1]}=[redacted]" }
             .replace(QUERY_COORD_REGEX) { "${it.groupValues[1]}=[redacted]" }
     }
 

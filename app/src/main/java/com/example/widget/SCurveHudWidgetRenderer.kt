@@ -280,8 +280,13 @@ object SCurveHudWidgetRenderer {
         val botShell = if (isCustomBg) HudTelemetryMetrics.lerpRgb(customBg, Color.BLACK, 0.28f) else Color.rgb(242, 246, 252)
 
         // 1. Top outer translucent bridge chamber + atmosphere backdrop
+        val topCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(layout.topBounds.width(), layout.topBounds.height()) * 0.48f
+        )
         topShellPath.reset()
-        topShellPath.addRoundRect(layout.topBounds, 42f, 42f, Path.Direction.CW)
+        topShellPath.addRoundRect(layout.topBounds, topCorner, topCorner, Path.Direction.CW)
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
             path = topShellPath,
@@ -308,8 +313,13 @@ object SCurveHudWidgetRenderer {
         canvas.restore()
 
         // 2. Bottom dock outer glass chamber + atmosphere tint
+        val dockCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(layout.dockBounds.width(), layout.dockBounds.height()) * 0.48f
+        )
         dockPath.reset()
-        dockPath.addRoundRect(layout.dockBounds, 40f, 40f, Path.Direction.CW)
+        dockPath.addRoundRect(layout.dockBounds, dockCorner, dockCorner, Path.Direction.CW)
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
             path = dockPath,

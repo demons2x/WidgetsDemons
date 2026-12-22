@@ -622,47 +622,6 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun honorSystemWeatherParser_mapsTotemWeatherColumnsAndUnits() {
-        val parsed = com.example.weather.HonorSystemWeatherReader.parseTotemWeatherRow(
-            columns = mapOf(
-                "current_temperature" to "28.4°C",
-                "high_temp" to "33",
-                "low_temp" to "24",
-                "humidity" to "81%",
-                "wind_speed" to "11.5",
-                "weather_desc" to "Mưa nhẹ",
-                "is_day" to "1"
-            ),
-            isDayFallback = false,
-            nowMillis = 987654321L
-        )
-        assertNotNull(parsed)
-        assertEquals(28, parsed!!.currentTempC)
-        assertEquals(33, parsed.highTempC)
-        assertEquals(24, parsed.lowTempC)
-        assertEquals(81, parsed.humidityPercent)
-        assertEquals(11.5f, parsed.windSpeedKmh!!, 0.01f)
-        assertEquals(53, parsed.weatherCode)
-        assertTrue(parsed.isDay)
-        assertEquals("Mưa phùn", parsed.conditionLabel)
-        assertEquals(WeatherDataSource.HONOR_SYSTEM_WEATHER, parsed.source)
-
-        // Verify tenths / Fahrenheit fallback conversion
-        val fahrenheitRow = com.example.weather.HonorSystemWeatherReader.parseTotemWeatherRow(
-            columns = mapOf(
-                "temperature" to "86",
-                "temp_unit" to "F",
-                "weather_icon" to "0",
-                "is_day" to "0"
-            )
-        )
-        assertNotNull(fahrenheitRow)
-        assertEquals(30, fahrenheitRow!!.currentTempC)
-        assertFalse(fahrenheitRow.isDay)
-        assertEquals("Trời đêm", fahrenheitRow.conditionLabel)
-    }
-
-    @Test
     fun widgetWeatherAnimator_uses12SmoothFramesUnder7MbAndPreservesIconResolution() {
         assertEquals(12, com.example.widget.WidgetWeatherAnimator.FRAME_COUNT)
         val res1080p = com.example.widget.WidgetWeatherAnimator.resolveFrameResolutionForMetrics(
@@ -784,7 +743,6 @@ class ExampleUnitTest {
             context = null,
             weatherProvider = customWeatherProvider,
             reverseGeocoder = mockBigDataCloudGeocoder,
-            offlineWeatherReader = { null },
             networkAvailabilityCheck = { true }
         )
 
@@ -793,76 +751,6 @@ class ExampleUnitTest {
         assertEquals(105.7875, capturedLon, 0.0001)
         assertEquals("Phường Tân An - Thành phố Cần Thơ", result.placeName)
         assertEquals(31, result.weatherBundle?.currentTempC)
-    }
-
-    @Test
-    fun metarObservationClient_selectsClosestStationAndMapsWxClouds() {
-        val nowMs = 1_750_000_000_000L
-        val nowSec = nowMs / 1000L
-        val farStation = com.example.weather.MetarStationDto(
-            icaoId = "VVNB",
-            obsTime = nowSec - 300L,
-            temp = 22.0,
-            dewp = 18.0,
-            wdir = "VRB",
-            wspd = 12.0,
-            wxString = "FG",
-            lat = 21.2212,
-            lon = 105.8072
-        )
-        val closeStation = com.example.weather.MetarStationDto(
-            icaoId = "VVCT",
-            obsTime = nowSec - 600L,
-            temp = 30.0,
-            dewp = 24.0,
-            wdir = 140.0,
-            wspd = 10.0, // 18.52 km/h
-            slp = 1010.4,
-            wxString = "-RA",
-            clouds = listOf(com.example.weather.MetarCloudDto(cover = "BKN", base = 2000)),
-            lat = 10.0851,
-            lon = 105.7119
-        )
-
-        val picked = com.example.weather.MetarObservationClient.selectBestMetarStation(
-            stations = listOf(farStation, closeStation),
-            targetLat = 10.0452,
-            targetLon = 105.7469,
-            nowMillis = nowMs
-        )
-        assertNotNull(picked)
-        assertEquals("VVCT", picked!!.stationId)
-        assertTrue(picked.distanceKm < 10.0)
-        assertEquals(53, picked.weatherCode)
-        assertTrue(picked.hasActiveWx)
-        assertEquals(18.52f, picked.windSpeedKmh!!, 0.05f)
-        assertEquals(140, picked.windDirectionDeg)
-        assertEquals(70, picked.humidityPercent)
-    }
-
-    @Test
-    fun wttrWeatherClient_mapsWwoCodesAndSuppressesDryPatchyRain() {
-        val dryPatchy = com.example.weather.WttrWeatherClient.parseWttrCurrent(
-            com.example.weather.WttrCurrentDto(
-                temp_C = "29",
-                FeelsLikeC = "33",
-                humidity = "74",
-                windspeedKmph = "11",
-                winddirDegree = "90",
-                pressure = "1011",
-                cloudcover = "50",
-                precipMM = "0.0",
-                uvIndex = "5",
-                weatherCode = "176"
-            )
-        )
-        assertNotNull(dryPatchy)
-        assertEquals(29f, dryPatchy!!.tempC, 0.01f)
-        assertEquals(2, dryPatchy.weatherCode) // 50% cloud + 0.0mm -> scattered clouds, not rain
-
-        assertEquals(95, com.example.weather.WttrWeatherClient.mapWwoCodeToWmo(389))
-        assertEquals(61, com.example.weather.WttrWeatherClient.mapWwoCodeToWmo(302))
-        assertEquals(0, com.example.weather.WttrWeatherClient.mapWwoCodeToWmo(113))
     }
 
     @Test
@@ -1135,56 +1023,63 @@ class ExampleUnitTest {
             fetchedAtMillis = currentNow
         )
 
+        var weatherApiCalls = 0
         var metCalls = 0
         var omBestCalls = 0
 
-        // 1. Primary (MET Norway) succeeds -> 0 fallback calls
+        // 1. Primary (WeatherAPI.com) succeeds -> 0 fallback calls
         val first = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryMetNorway = {
-                metCalls++
-                makeBundle(29, WeatherDataSource.MET_NORWAY_PRIMARY, "MET Norway")
+            primaryWeatherApi = {
+                weatherApiCalls++
+                makeBundle(29, WeatherDataSource.WEATHER_API_PRIMARY, "WeatherAPI.com")
             },
-            fallbackOpenMeteoBest = { omBestCalls++; null }
+            secondaryMetNorway = { metCalls++; null },
+            tertiaryOpenMeteo = { omBestCalls++; null }
         )
         assertEquals(29, first.currentTempC)
-        assertEquals("MET Norway", first.sourceSummary)
-        assertEquals(1, metCalls)
+        assertEquals("WeatherAPI.com", first.sourceSummary)
+        assertEquals(1, weatherApiCalls)
+        assertEquals(0, metCalls)
         assertEquals(0, omBestCalls)
 
-        // 2. Within 15-min TTL -> returns cache with 0 network calls
-        currentNow += 5L * 60_000L
+        // 2. Within 30-min WeatherAPI TTL -> returns cache with 0 network calls
+        currentNow += 20L * 60_000L
         val cached = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryMetNorway = { metCalls++; null },
-            fallbackOpenMeteoBest = { omBestCalls++; null }
+            primaryWeatherApi = { weatherApiCalls++; null },
+            secondaryMetNorway = { metCalls++; null },
+            tertiaryOpenMeteo = { omBestCalls++; null }
         )
         assertEquals(29, cached.currentTempC)
-        assertEquals(1, metCalls)
+        assertEquals(1, weatherApiCalls)
+        assertEquals(0, metCalls)
         assertEquals(0, omBestCalls)
 
-        // 3. After TTL expires and MET Norway fails -> falls back to Open-Meteo best_match cleanly
-        currentNow += 20L * 60_000L
+        // 3. After 30-min TTL expires and WeatherAPI + MET Norway fail -> falls back to Open-Meteo best_match cleanly
+        currentNow += 15L * 60_000L
         val fallbackResult = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = false,
             nowMillis = { currentNow },
-            primaryMetNorway = { metCalls++; null },
-            fallbackOpenMeteoBest = {
+            primaryWeatherApi = { weatherApiCalls++; null },
+            secondaryMetNorway = { metCalls++; null },
+            tertiaryOpenMeteo = {
                 omBestCalls++
                 makeBundle(31, WeatherDataSource.OPEN_METEO_FALLBACK, "Open-Meteo best_match")
             }
         )
         assertEquals(31, fallbackResult.currentTempC)
         assertEquals("Open-Meteo best_match", fallbackResult.sourceSummary)
-        assertEquals(2, metCalls)
+        assertEquals(2, weatherApiCalls)
+        assertEquals(1, metCalls)
         assertEquals(1, omBestCalls)
     }
 
@@ -1343,55 +1238,6 @@ class ExampleUnitTest {
         assertEquals(105.75, metBundle.longitude!!, 0.001)
         assertNull(metBundle.humidityPercent)
         assertNull(metBundle.surfacePressureHpa)
-
-        // wttr missing temp_C or weatherCode returns null instead of fake WWO 116 / WMO 2
-        assertNull(
-            com.example.weather.WttrWeatherClient.parseWttrCurrent(
-                com.example.weather.WttrCurrentDto(temp_C = null, weatherCode = "113")
-            )
-        )
-        assertNull(
-            com.example.weather.WttrWeatherClient.parseWttrCurrent(
-                com.example.weather.WttrCurrentDto(temp_C = "30", weatherCode = null)
-            )
-        )
-    }
-
-    @Test
-    fun metarClient_rejectsFutureObservationAndMissingSkyCondition() {
-        val nowMs = 1_750_000_000_000L
-        val nowSec = nowMs / 1000L
-        val futureStation = com.example.weather.MetarStationDto(
-            icaoId = "VVCT",
-            obsTime = nowSec + 30L * 60L, // 30 minutes in future (> 15m tolerance)
-            temp = 30.0,
-            wxString = "-RA",
-            lat = 10.0851,
-            lon = 105.7119
-        )
-        assertNull(
-            com.example.weather.MetarObservationClient.selectBestMetarStation(
-                stations = listOf(futureStation),
-                targetLat = 10.0452,
-                targetLon = 105.7469,
-                nowMillis = nowMs
-            )
-        )
-
-        val noSkyStation = com.example.weather.MetarStationDto(
-            icaoId = "VVCT",
-            obsTime = nowSec - 600L,
-            temp = 30.0,
-            lat = 10.0851,
-            lon = 105.7119
-        )
-        val picked = com.example.weather.MetarObservationClient.selectBestMetarStation(
-            stations = listOf(noSkyStation),
-            targetLat = 10.0452,
-            targetLon = 105.7469,
-            nowMillis = nowMs
-        )
-        assertNull(picked)
     }
 
     @Test
@@ -1433,26 +1279,28 @@ class ExampleUnitTest {
             fetchedAtMillis = now
         )
 
-        // 1. Stale MET Norway (5 hours old) -> rejected -> falls back to valid Open-Meteo best_match
-        val resAfterStale = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
+        // 1. Stale WeatherAPI primary (5 hours old) -> rejected -> falls back to valid MET Norway secondary
+        val resAfterStalePrimary = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = true,
             nowMillis = { now },
-            primaryMetNorway = { makeBundle(validAt = now - 5L * 3600_000L) },
-            fallbackOpenMeteoBest = { makeBundle(temp = 31, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
+            primaryWeatherApi = { makeBundle(validAt = now - 5L * 3600_000L, source = WeatherDataSource.WEATHER_API_PRIMARY) },
+            secondaryMetNorway = { makeBundle(temp = 31, source = WeatherDataSource.MET_NORWAY_PRIMARY) },
+            tertiaryOpenMeteo = { makeBundle(temp = 29, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
         )
-        assertEquals(31, resAfterStale.currentTempC)
-        assertEquals(WeatherDataSource.OPEN_METEO_FALLBACK, resAfterStale.source)
+        assertEquals(31, resAfterStalePrimary.currentTempC)
+        assertEquals(WeatherDataSource.MET_NORWAY_PRIMARY, resAfterStalePrimary.source)
 
-        // 2. Mismatched response coordinates (200+ km away) or unsupported WMO -> rejected -> falls back to Open-Meteo best_match
+        // 2. Mismatched response coordinates (200+ km away) on primary & secondary -> falls back to Open-Meteo tertiary
         val resAfterCoordMismatch = com.example.weather.WeatherFusionEngine.fetchSequentialWithFallback(
             latitude = 10.0452,
             longitude = 105.7469,
             forceRefresh = true,
             nowMillis = { now },
-            primaryMetNorway = { makeBundle(lat = 21.0285, lon = 105.8542) },
-            fallbackOpenMeteoBest = { makeBundle(temp = 28, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
+            primaryWeatherApi = { makeBundle(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.WEATHER_API_PRIMARY) },
+            secondaryMetNorway = { makeBundle(lat = 21.0285, lon = 105.8542, source = WeatherDataSource.MET_NORWAY_PRIMARY) },
+            tertiaryOpenMeteo = { makeBundle(temp = 28, source = WeatherDataSource.OPEN_METEO_FALLBACK) }
         )
         assertEquals(28, resAfterCoordMismatch.currentTempC)
         assertEquals(WeatherDataSource.OPEN_METEO_FALLBACK, resAfterCoordMismatch.source)
@@ -1567,7 +1415,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun weatherFusionEngine_throwsWhenBothMetNorwayAndOpenMeteoFail() = kotlinx.coroutines.test.runTest {
+    fun weatherFusionEngine_throwsWhenAllThreeProvidersFail() = kotlinx.coroutines.test.runTest {
         com.example.weather.WeatherFusionEngine.clearCacheForTests()
         var thrown: Throwable? = null
         try {
@@ -1576,8 +1424,9 @@ class ExampleUnitTest {
                 longitude = 105.7469,
                 forceRefresh = true,
                 nowMillis = { 1_760_000_000_000L },
-                primaryMetNorway = { null },
-                fallbackOpenMeteoBest = { null }
+                primaryWeatherApi = { null },
+                secondaryMetNorway = { null },
+                tertiaryOpenMeteo = { null }
             )
         } catch (t: Throwable) {
             thrown = t

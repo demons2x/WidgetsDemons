@@ -462,15 +462,20 @@ object CircuitArchHudWidgetRenderer {
         canvas.drawCircle(cx, cy, r, pFill)
     }
 
-    private fun buildLeftModulePath(layout: CircuitLayout, out: Path) {
+    private fun buildLeftModulePath(layout: CircuitLayout, out: Path, outerCornerRadius: Float) {
         val b = layout.leftBounds
-        val r = 40f
+        val chamferR = 24f
+        val maxSafeR = if (layout.hasWeather || layout.hasRightGrid) {
+            minOf(b.height() * 0.48f, (layout.chamferShoulderX - b.left - chamferR - 12f).coerceAtLeast(12f))
+        } else {
+            minOf(b.width(), b.height()) * 0.48f
+        }
+        val r = outerCornerRadius.coerceIn(0f, maxSafeR)
         out.reset()
         if (layout.hasWeather || layout.hasRightGrid) {
             val shoulderX = layout.chamferShoulderX
             val noseTopY = b.top + b.height() * 0.255f
             val noseBotY = b.top + b.height() * 0.745f
-            val chamferR = 24f
 
             out.moveTo(b.left + r, b.top)
             out.lineTo(shoulderX - chamferR, b.top)
@@ -491,10 +496,10 @@ object CircuitArchHudWidgetRenderer {
         }
     }
 
-    private fun buildWeatherArchPath(layout: CircuitLayout, out: Path) {
+    private fun buildWeatherArchPath(layout: CircuitLayout, out: Path, outerCornerRadius: Float) {
         val w = layout.weatherBounds
         val archR = layout.archRadius
-        val botR = 34f
+        val botR = outerCornerRadius.coerceIn(0f, minOf(w.width() * 0.48f, (w.height() - archR).coerceAtLeast(12f)))
         out.reset()
         out.moveTo(w.left, w.top + archR)
         tmpRect.set(w.left, w.top, w.left + archR * 2f, w.top + archR * 2f)
@@ -514,7 +519,11 @@ object CircuitArchHudWidgetRenderer {
         animTimeSec: Float,
         clockFlipProgress: Float
     ) {
-        buildLeftModulePath(layout, leftChamberPath)
+        val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H
+        )
+        buildLeftModulePath(layout, leftChamberPath, outerCorner)
         val b = layout.leftBounds
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()
@@ -777,7 +786,11 @@ object CircuitArchHudWidgetRenderer {
         includeWeatherScene: Boolean,
         includeWeatherEffects: Boolean
     ) {
-        buildWeatherArchPath(layout, weatherArchPath)
+        val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H
+        )
+        buildWeatherArchPath(layout, weatherArchPath, outerCorner)
         val w = layout.weatherBounds
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()
@@ -991,8 +1004,13 @@ object CircuitArchHudWidgetRenderer {
         animTimeSec: Float
     ) {
         val g = layout.gridBounds
+        val gridCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(g.width(), g.height()) * 0.48f
+        )
         gridShellPath.reset()
-        gridShellPath.addRoundRect(g, 40f, 40f, Path.Direction.CW)
+        gridShellPath.addRoundRect(g, gridCorner, gridCorner, Path.Direction.CW)
 
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()

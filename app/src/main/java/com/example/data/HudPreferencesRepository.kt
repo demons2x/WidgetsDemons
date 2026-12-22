@@ -22,6 +22,7 @@ import com.example.model.FullWeatherBundle
 import com.example.model.HudTelemetryState
 import com.example.model.WeatherDataSource
 import com.example.model.WeatherEffectType
+import com.example.model.WidgetCornerRadius
 import com.example.model.WidgetCustomizationConfig
 import com.example.model.WindSpeedUnit
 import com.example.util.VietnameseLunarCalendar
@@ -184,6 +185,7 @@ class HudPreferencesRepository(
         val CUSTOM_BG_TINT_ARGB = intPreferencesKey("custom_bg_tint_argb")
         val CUSTOM_FONT_SCALE = floatPreferencesKey("custom_font_scale")
         val CUSTOM_SPACING_SCALE = floatPreferencesKey("custom_spacing_scale")
+        val CUSTOM_CORNER_RADIUS_DP = intPreferencesKey("custom_corner_radius_dp")
         val CUSTOM_CLOCK_STYLE = stringPreferencesKey("custom_clock_style")
         val CUSTOM_SHOW_SECONDS = booleanPreferencesKey("custom_show_seconds")
         val CUSTOM_SHOW_LUNAR = booleanPreferencesKey("custom_show_lunar")
@@ -231,6 +233,9 @@ class HudPreferencesRepository(
             backgroundTintArgb = prefs[Keys.CUSTOM_BG_TINT_ARGB] ?: 0xFF0A1220.toInt(),
             fontScale = prefs[Keys.CUSTOM_FONT_SCALE] ?: 1.0f,
             spacingScale = prefs[Keys.CUSTOM_SPACING_SCALE] ?: 1.0f,
+            widgetCornerRadiusDp = WidgetCornerRadius.clampDp(
+                prefs[Keys.CUSTOM_CORNER_RADIUS_DP] ?: WidgetCornerRadius.DEFAULT_DP
+            ),
             clockStyle = clockStyle,
             showSeconds = prefs[Keys.CUSTOM_SHOW_SECONDS] ?: false,
             showLunarDate = prefs[Keys.CUSTOM_SHOW_LUNAR] ?: true,
@@ -374,6 +379,7 @@ class HudPreferencesRepository(
             prefs[Keys.CUSTOM_BG_TINT_ARGB] = config.backgroundTintArgb
             prefs[Keys.CUSTOM_FONT_SCALE] = config.fontScale.coerceIn(0.85f, 1.20f)
             prefs[Keys.CUSTOM_SPACING_SCALE] = config.spacingScale.coerceIn(0.85f, 1.20f)
+            prefs[Keys.CUSTOM_CORNER_RADIUS_DP] = WidgetCornerRadius.clampDp(config.widgetCornerRadiusDp)
             prefs[Keys.CUSTOM_CLOCK_STYLE] = config.clockStyle.name
             prefs[Keys.CUSTOM_SHOW_SECONDS] = config.showSeconds
             prefs[Keys.CUSTOM_SHOW_LUNAR] = config.showLunarDate
@@ -383,6 +389,13 @@ class HudPreferencesRepository(
             prefs[Keys.CUSTOM_SHOW_RAM] = config.showRamTab
             prefs[Keys.CUSTOM_SHOW_STORAGE] = config.showStorageTab
             prefs[Keys.CUSTOM_ENABLE_WEATHER_ANIM] = config.enableWidgetWeatherAnimation
+        }
+    }
+
+    suspend fun updateWidgetCornerRadius(cornerRadiusDp: Int) {
+        val clamped = WidgetCornerRadius.clampDp(cornerRadiusDp)
+        appContext.hudDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_CORNER_RADIUS_DP] = clamped
         }
     }
 
@@ -954,43 +967,23 @@ class HudPreferencesRepository(
                 )
                 weatherError = onlineErr
                 if (tempC != null) {
-                    // Online sources failed: prefer transparent same-coordinate stale cache first
+                    // All 3 online sources failed: keep transparent same-coordinate stale cache
                     weatherSource = WeatherDataSource.CACHED_OFFLINE
                     isWeatherStale = true
                     isWeatherFromCache = true
                 } else {
-                    // No same-coordinate cache: fall back to offline Honor/Huawei OEM provider as last resort
-                    val offlineBundle = weatherRepository.fetchOfflineSystemWeather(
-                        latitude = settings.latitude,
-                        longitude = settings.longitude
-                    ).getOrNull()
-                    if (offlineBundle != null) {
-                        activeBundle = offlineBundle
-                        tempC = offlineBundle.currentTempC
-                        highC = offlineBundle.highTempC
-                        lowC = offlineBundle.lowTempC
-                        weatherCode = offlineBundle.weatherCode
-                        isDay = offlineBundle.isDay
-                        conditionLabel = offlineBundle.conditionLabel
-                        weatherSource = WeatherDataSource.HONOR_SYSTEM_WEATHER
-                        weatherValidAt = offlineBundle.validAtMillis
-                        weatherUpdatedAt = offlineBundle.fetchedAtMillis
-                        isWeatherStale = false
-                        isWeatherFromCache = false
-                    } else {
-                        activeBundle = null
-                        tempC = null
-                        highC = null
-                        lowC = null
-                        weatherCode = 2
-                        isDay = true
-                        conditionLabel = "Chưa có dữ liệu"
-                        weatherSource = WeatherDataSource.UNAVAILABLE
-                        weatherValidAt = 0L
-                        weatherUpdatedAt = 0L
-                        isWeatherStale = false
-                        isWeatherFromCache = false
-                    }
+                    activeBundle = null
+                    tempC = null
+                    highC = null
+                    lowC = null
+                    weatherCode = 2
+                    isDay = true
+                    conditionLabel = "Chưa có dữ liệu"
+                    weatherSource = WeatherDataSource.UNAVAILABLE
+                    weatherValidAt = 0L
+                    weatherUpdatedAt = 0L
+                    isWeatherStale = false
+                    isWeatherFromCache = false
                 }
             }
         }

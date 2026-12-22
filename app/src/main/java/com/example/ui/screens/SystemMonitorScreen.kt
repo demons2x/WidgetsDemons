@@ -20,8 +20,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.HudTelemetryMetrics
 import com.example.model.HudTelemetryState
+import com.example.ui.components.GlassCircleIconButton
+import com.example.ui.components.GlassProgressBar
+import com.example.ui.components.GlassTintedIconBadge
 import com.example.ui.components.LiquidGlassSurfaceCard
 import com.example.ui.theme.LocalHudGlassTokens
 import java.text.SimpleDateFormat
@@ -73,59 +74,100 @@ fun SystemMonitorScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Giám sát phần cứng", style = MaterialTheme.typography.titleLarge, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = "Giám sát phần cứng",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
                 val subtitle = if (hudState.monitorModeLabel.isNotBlank()) {
                     "Thông số thực Android • Chế độ: ${hudState.monitorModeLabel}"
                 } else {
                     "Thông số thực từ hệ điều hành Android"
                 }
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.glassTextSecondary
+                )
             }
-            IconButton(
+            GlassCircleIconButton(
                 onClick = onRefreshAll,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("system_monitor_refresh")
+                accentTint = tokens.accentCyan,
+                modifier = Modifier.testTag("system_monitor_refresh")
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Làm mới thông số phần cứng", tint = tokens.accentCyan)
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Làm mới thông số phần cứng",
+                    tint = tokens.accentCyan,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
 
         // 1. Battery Monitor (Event-driven via ACTION_BATTERY_CHANGED)
-        LiquidGlassSurfaceCard(accentColor = batColor) {
+        LiquidGlassSurfaceCard(
+            cornerRadius = 24.dp,
+            accentColor = batColor,
+            strongTint = true
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.BatteryChargingFull, contentDescription = "Pin", tint = batColor)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Battery Monitor", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val batteryText = if (hudState.batteryAvailable) "${hudState.batteryPercent}%" else "--"
-                Text(batteryText, style = MaterialTheme.typography.displaySmall, color = batColor, fontWeight = FontWeight.Bold)
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (!hudState.batteryAvailable) {
-                            "Không khả dụng"
-                        } else if (hudState.isCharging) {
-                            "Đang sạc (${hudState.chargeSourceLabel})"
-                        } else {
-                            "Đang xả (${hudState.chargeSourceLabel})"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = tokens.glassTextPrimary
+                GlassTintedIconBadge(accent = batColor) {
+                    Icon(
+                        imageVector = Icons.Default.BatteryChargingFull,
+                        contentDescription = "Pin",
+                        tint = batColor,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Text("Tình trạng hệ thống: ${hudState.batteryHealthLabel}", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Battery Monitor",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.glassTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Tình trạng hệ thống: ${hudState.batteryHealthLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.glassTextSecondary
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { if (hudState.batteryAvailable) (hudState.batteryPercent / 100f).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = batColor,
-                trackColor = tokens.glassBorderShadow
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                val batteryText = if (hudState.batteryAvailable) "${hudState.batteryPercent}%" else "--"
+                Text(
+                    text = batteryText,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (!hudState.batteryAvailable) {
+                        "Không khả dụng"
+                    } else if (hudState.isCharging) {
+                        "Đang sạc (${hudState.chargeSourceLabel})"
+                    } else {
+                        "Đang xả (${hudState.chargeSourceLabel})"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = batColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            GlassProgressBar(
+                progress = if (hudState.batteryAvailable) (hudState.batteryPercent / 100f).coerceIn(0f, 1f) else 0f,
+                startColor = batColor.copy(alpha = 0.78f),
+                endColor = batColor,
+                height = 7.dp
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -143,11 +185,34 @@ fun SystemMonitorScreen(
         }
 
         // 2. Temperature Monitor (Strict separation: battery temp vs CPU/SoC vs Thermal API)
-        LiquidGlassSurfaceCard(accentColor = tempColor) {
+        LiquidGlassSurfaceCard(
+            cornerRadius = 24.dp,
+            accentColor = tempColor,
+            strongTint = true
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Thermostat, contentDescription = "Nhiệt độ", tint = tempColor)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Temperature Monitor", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+                GlassTintedIconBadge(accent = tempColor) {
+                    Icon(
+                        imageVector = Icons.Default.Thermostat,
+                        contentDescription = "Nhiệt độ",
+                        tint = tempColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = "Temperature Monitor",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.glassTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Nguồn cảm biến: ${hudState.deviceTempLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.glassTextSecondary
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             MetricRow(
@@ -169,11 +234,6 @@ fun SystemMonitorScreen(
                 value = if (hudState.thermalStatusAvailable) hudState.thermalStatusLabel else "Không khả dụng trên thiết bị/API này",
                 valueColor = tokens.glassTextSecondary
             )
-            Text(
-                text = "Nguồn cảm biến: ${hudState.deviceTempLabel}",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.glassTextSecondary
-            )
             FreshnessCaption(
                 source = hudState.cpuTempSourceLabel.ifBlank { "Battery / Thermal API" },
                 lastUpdatedMs = hudState.tempLastUpdatedMs,
@@ -183,34 +243,58 @@ fun SystemMonitorScreen(
         }
 
         // 3. RAM Monitor
-        LiquidGlassSurfaceCard(accentColor = tokens.accentPurple) {
+        LiquidGlassSurfaceCard(
+            cornerRadius = 24.dp,
+            accentColor = tokens.accentPurple,
+            strongTint = true
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Memory, contentDescription = "RAM", tint = tokens.accentPurple)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("RAM Monitor (ActivityManager.MemoryInfo)", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+                GlassTintedIconBadge(accent = tokens.accentPurple) {
+                    Icon(
+                        imageVector = Icons.Default.Memory,
+                        contentDescription = "RAM",
+                        tint = tokens.accentPurple,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "RAM Monitor (ActivityManager.MemoryInfo)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
                 val ramHeadline = if (hudState.ramAvailable) "${hudState.ramUsedPercent}% đã dùng" else "--"
-                Text(ramHeadline, style = MaterialTheme.typography.headlineSmall, color = tokens.accentPurple, fontWeight = FontWeight.Bold)
                 Text(
-                    when {
+                    text = ramHeadline,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = when {
                         !hudState.ramAvailable -> "Không khả dụng"
                         hudState.isLowRamState -> "Cảnh báo thiếu RAM"
                         else -> "Ổn định"
                     },
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (hudState.isLowRamState) tokens.accentOrange else tokens.accentGreen
+                    color = if (hudState.isLowRamState) tokens.accentOrange else tokens.accentGreen,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { if (hudState.ramAvailable) (hudState.ramUsedPercent / 100f).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = tokens.accentPurple,
-                trackColor = tokens.glassBorderShadow
+            Spacer(modifier = Modifier.height(8.dp))
+            GlassProgressBar(
+                progress = if (hudState.ramAvailable) (hudState.ramUsedPercent / 100f).coerceIn(0f, 1f) else 0f,
+                startColor = tokens.accentIndigo,
+                endColor = tokens.accentPurple,
+                height = 7.dp
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -231,23 +315,42 @@ fun SystemMonitorScreen(
         }
 
         // 4. Storage Monitor
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(
+            cornerRadius = 24.dp,
+            accentColor = tokens.accentCyan,
+            strongTint = true
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Storage, contentDescription = "Bộ nhớ", tint = tokens.accentCyan)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Storage Monitor (StatFs)", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+                GlassTintedIconBadge(accent = tokens.accentCyan) {
+                    Icon(
+                        imageVector = Icons.Default.Storage,
+                        contentDescription = "Bộ nhớ",
+                        tint = tokens.accentCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Storage Monitor (StatFs)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(modifier = Modifier.height(10.dp))
             val storageHeadline = if (hudState.storageAvailable) "${hudState.storageUsedPercent}% đã sử dụng" else "--"
-            Text(storageHeadline, style = MaterialTheme.typography.headlineSmall, color = tokens.accentCyan, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { if (hudState.storageAvailable) (hudState.storageUsedPercent / 100f).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = tokens.accentCyan,
-                trackColor = tokens.glassBorderShadow
+            Text(
+                text = storageHeadline,
+                style = MaterialTheme.typography.headlineSmall,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            GlassProgressBar(
+                progress = if (hudState.storageAvailable) (hudState.storageUsedPercent / 100f).coerceIn(0f, 1f) else 0f,
+                startColor = tokens.accentBlue,
+                endColor = tokens.accentCyan,
+                height = 7.dp
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -284,7 +387,7 @@ private fun FreshnessCaption(
         timeText != null -> "Cập nhật $timeText"
         else -> "Chờ dữ liệu"
     }
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(8.dp))
     Text(
         text = "$source • $statusText",
         style = MaterialTheme.typography.labelSmall,
@@ -302,9 +405,19 @@ private fun MetricRow(label: String, value: String, valueColor: Color) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.glassTextSecondary, modifier = Modifier.weight(1f))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.glassTextSecondary,
+            modifier = Modifier.weight(1f)
+        )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = valueColor,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

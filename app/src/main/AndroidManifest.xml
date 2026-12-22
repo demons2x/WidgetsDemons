@@ -84,11 +84,6 @@
         <package android:name="org.breezyweather" />
         <package android:name="com.accuweather.android" />
         <package android:name="com.weather.Weather" />
-        <provider android:authorities="com.hihonor.android.totemweather.provider" />
-        <provider android:authorities="com.hihonor.android.totemweather.WeatherProvider" />
-        <provider android:authorities="com.hihonor.android.totemweather" />
-        <provider android:authorities="com.huawei.android.totemweather.provider" />
-        <provider android:authorities="com.huawei.android.totemweather" />
     </queries>
 
     <application

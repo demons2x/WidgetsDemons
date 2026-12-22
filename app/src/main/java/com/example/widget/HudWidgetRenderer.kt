@@ -478,8 +478,12 @@ object HudWidgetRenderer {
         animTimeSec: Float,
         includeAnimatedSky: Boolean = true
     ): Path {
-        val cornerRadius = 44f
         val outerBounds = RectF(layout.frameLeft, layout.frameTop, layout.frameRight, layout.frameBottom)
+        val cornerRadius = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(outerBounds.width(), outerBounds.height()) * 0.48f
+        )
         val outerPath = Path().apply {
             addRoundRect(outerBounds, cornerRadius, cornerRadius, Path.Direction.CW)
         }

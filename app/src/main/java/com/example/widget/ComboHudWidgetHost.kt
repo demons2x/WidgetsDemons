@@ -461,6 +461,13 @@ internal class ComboHudWidgetHost(
         )
 
         return RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
+            if (honorActive) {
+                setInt(
+                    android.R.id.background,
+                    "setBackgroundResource",
+                    HonorGlassMode.resolveRootBackgroundRes(state.customization.widgetCornerRadiusDp)
+                )
+            }
             if (renderedImageUri != null) {
                 setImageViewUri(R.id.hud_widget_image, renderedImageUri)
             } else if (fallbackBitmap != null) {
@@ -790,7 +797,7 @@ internal class ComboHudWidgetHost(
             preloadedState != null -> preloadedState
             isClockOnly -> repo.buildClockOnlyState(nowMillis)
             allowNetworkWeatherFetch || forceWeatherRefresh -> {
-                withTimeoutOrNull(8_500L) {
+                withTimeoutOrNull(10_500L) {
                     repo.buildCurrentHudState(
                         forceWeatherRefresh = forceWeatherRefresh,
                         allowNetworkWeatherFetch = allowNetworkWeatherFetch
@@ -880,7 +887,8 @@ internal class ComboHudWidgetHost(
         } else {
             "static"
         }
-        return "${preset.name}|${state.weatherEffect.name}|${state.isDay}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|$uriTag"
+        val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
+        return "${preset.name}|${state.weatherEffect.name}|${state.isDay}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp|$uriTag"
     }
 
     private fun stateSignature(
@@ -928,6 +936,7 @@ internal class ComboHudWidgetHost(
             append(state.customization.backgroundTintArgb).append('|')
             append((state.customization.fontScale * 100f).roundToInt()).append('|')
             append((state.customization.spacingScale * 100f).roundToInt()).append('|')
+            append("cr=").append(com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)).append('|')
             append(state.customization.showSeconds).append('|')
             append(state.customization.showLunarDate).append('|')
             append(state.customization.showWeatherSection).append('|')

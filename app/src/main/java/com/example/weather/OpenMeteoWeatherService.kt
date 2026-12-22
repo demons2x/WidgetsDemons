@@ -49,6 +49,7 @@ data class OpenMeteoCurrentDto(
     @Json(name = "relative_humidity_2m") val relativeHumidity2m: Int? = null,
     val precipitation: Double? = null,
     val rain: Double? = null,
+    val showers: Double? = null,
     @Json(name = "weather_code") val weatherCode: Int? = null,
     @Json(name = "cloud_cover") val cloudCover: Int? = null,
     @Json(name = "is_day") val isDay: Int? = null,
@@ -66,6 +67,8 @@ data class OpenMeteoHourlyDto(
     @Json(name = "relative_humidity_2m") val relativeHumidity2m: List<Int?>? = null,
     @Json(name = "precipitation_probability") val precipitationProbability: List<Int?>? = null,
     val precipitation: List<Double?>? = null,
+    val rain: List<Double?>? = null,
+    val showers: List<Double?>? = null,
     @Json(name = "weather_code") val weatherCode: List<Int?>? = null,
     @Json(name = "cloud_cover") val cloudCover: List<Int?>? = null,
     @Json(name = "wind_speed_10m") val windSpeed10m: List<Double?>? = null,
@@ -105,9 +108,9 @@ interface OpenMeteoForecastApi {
         @Query("wind_speed_unit") windSpeedUnit: String = "kmh",
         @Query("precipitation_unit") precipitationUnit: String = "mm",
         @Query("current") current: String =
-            "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,cloud_cover,is_day,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index",
+            "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,showers,weather_code,cloud_cover,is_day,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index",
         @Query("hourly") hourly: String =
-            "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,cloud_cover,wind_speed_10m,uv_index,is_day",
+            "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m,uv_index,is_day",
         @Query("daily") daily: String =
             "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max",
         @Header("Cache-Control") cacheControl: String? = null
@@ -256,7 +259,11 @@ object OpenMeteoWeatherClient {
             ?.takeIf { it.isFinite() && it >= 0f }
         val windDir = current.windDirection10m?.let { ((it % 360) + 360) % 360 }
         val pressure = current.surfacePressure?.toFloat()?.takeIf { it.isFinite() && it in 850f..1085f }
-        val precipMm = (current.precipitation ?: current.rain ?: firstHour?.precipitationMm?.toDouble())
+        val fallbackLiquidSum = listOfNotNull(
+            current.rain?.takeIf { it.isFinite() && it >= 0.0 },
+            current.showers?.takeIf { it.isFinite() && it >= 0.0 }
+        ).takeIf { it.isNotEmpty() }?.sum()
+        val precipMm = (current.precipitation ?: fallbackLiquidSum ?: firstHour?.precipitationMm?.toDouble())
             ?.toFloat()
             ?.takeIf { it.isFinite() && it >= 0f }
         val uvIndex = (current.uvIndex ?: firstHour?.uvIndex?.toDouble())
@@ -377,7 +384,14 @@ object OpenMeteoWeatherClient {
                     apparentTempC = (dto.apparentTemperature?.getOrNull(i)?.takeIf { it.isFinite() } ?: temp).toFloat(),
                     humidityPercent = dto.relativeHumidity2m?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
                     precipitationProbPercent = dto.precipitationProbability?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
-                    precipitationMm = (dto.precipitation?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
+                    precipitationMm = (
+                        dto.precipitation?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 }
+                            ?: listOfNotNull(
+                                dto.rain?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 },
+                                dto.showers?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 }
+                            ).takeIf { it.isNotEmpty() }?.sum()
+                            ?: 0.0
+                        ).toFloat(),
                     weatherCode = code,
                     windSpeedKmh = (dto.windSpeed10m?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     uvIndex = (dto.uvIndex?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
@@ -466,8 +480,9 @@ object OpenMeteoWeatherClient {
 
 /**
  * Coordinate Weather Engine:
- * Primary: MET Norway Locationforecast 2.0
- * Online fallback: Open-Meteo best_match (only on MET Norway failure/invalid response)
+ * Primary: WeatherAPI.com Forecast API
+ * Secondary: MET Norway Locationforecast 2.0
+ * Tertiary: Open-Meteo best_match
  */
 object WeatherEngine {
 
@@ -489,6 +504,7 @@ object WeatherEngine {
     fun init(context: Context) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
+        WeatherApiComClient.initCache(appCtx)
         OpenMeteoWeatherClient.initCache(appCtx)
         WeatherServiceClient.initCache(appCtx)
     }

@@ -34,16 +34,31 @@ data class WeatherSourceSignal(
 
 /**
  * Battery-aware Coordinate Weather Provider Engine:
- * 1. Cache-first (15-minute coordinate TTL when `!forceRefresh`)
- * 2. Sequential primary-then-fallback chain (stops on first valid source):
- *    MET Norway Locationforecast (primary) -> Open-Meteo best_match (only online fallback).
- * Does NOT call Open-Meteo ECMWF, METAR, or wttr.in.
- * Retains [fuseWeatherData] only for explicit multi-signal unit helpers.
+ * 1. Cache-first per source TTL when `!forceRefresh`:
+ *    - WeatherAPI.com: 30 minutes
+ *    - MET Norway: 60 minutes
+ *    - Open-Meteo: 60 minutes
+ * 2. Strict single-source sequential fallback (stops on first valid source, NO averaging):
+ *    WeatherAPI.com (PRIMARY) -> MET Norway (SECONDARY) -> Open-Meteo best_match (TERTIARY).
+ * 3. Per-source exponential backoff on error so failing providers are not hammered,
+ *    automatically returning to WeatherAPI.com once backoff elapses or it recovers.
+ * Retains [fuseWeatherData] / [resolveConsensusWmoCode] / [WeatherRegime] untouched.
  */
 object WeatherFusionEngine {
 
-    private const val PER_SOURCE_TIMEOUT_MS = 4_500L
-    internal const val WEATHER_CACHE_TTL_MS = 15L * 60_000L
+    private const val WEATHER_API_TIMEOUT_MS = 3_500L
+    private const val MET_NORWAY_TIMEOUT_MS = 3_000L
+    private const val OPEN_METEO_TIMEOUT_MS = 3_000L
+
+    internal const val WEATHER_API_CACHE_TTL_MS = 30L * 60_000L
+    internal const val MET_NORWAY_CACHE_TTL_MS = 60L * 60_000L
+    internal const val OPEN_METEO_CACHE_TTL_MS = 60L * 60_000L
+    internal const val WEATHER_CACHE_TTL_MS = WEATHER_API_CACHE_TTL_MS
+
+    private const val BACKOFF_BASE_MS = 60_000L
+    private const val BACKOFF_MAX_MS = 30L * 60_000L
+    private const val AUTH_BACKOFF_MS = 30L * 60_000L
+    private const val RATE_LIMIT_BACKOFF_MS = 15L * 60_000L
 
     private data class CoordinateCacheEntry(
         val requestedLatitude: Double,
@@ -51,8 +66,14 @@ object WeatherFusionEngine {
         val bundle: FullWeatherBundle
     )
 
+    private data class ProviderBackoffState(
+        val consecutiveFailures: Int = 0,
+        val nextRetryAtMillis: Long = 0L
+    )
+
     private val cacheLock = Any()
     private val coordinateCache = LinkedHashMap<String, CoordinateCacheEntry>()
+    private val providerBackoff = HashMap<WeatherDataSource, ProviderBackoffState>()
 
     private enum class WeatherRegime {
         DRY,
@@ -67,12 +88,58 @@ object WeatherFusionEngine {
     internal fun clearCacheForTests() {
         synchronized(cacheLock) {
             coordinateCache.clear()
+            providerBackoff.clear()
         }
     }
 
     fun invalidateCoordinateCache() {
         synchronized(cacheLock) {
             coordinateCache.clear()
+        }
+    }
+
+    internal fun cacheTtlForSource(source: WeatherDataSource): Long = when (source) {
+        WeatherDataSource.WEATHER_API_PRIMARY -> WEATHER_API_CACHE_TTL_MS
+        WeatherDataSource.MET_NORWAY_PRIMARY,
+        WeatherDataSource.FORECAST_FALLBACK -> MET_NORWAY_CACHE_TTL_MS
+        WeatherDataSource.OPEN_METEO_FALLBACK,
+        WeatherDataSource.LIVE_OPEN_METEO -> OPEN_METEO_CACHE_TTL_MS
+        else -> WEATHER_CACHE_TTL_MS
+    }
+
+    private fun isProviderInBackoff(source: WeatherDataSource, nowMillis: Long): Boolean {
+        synchronized(cacheLock) {
+            val state = providerBackoff[source] ?: return false
+            return nowMillis < state.nextRetryAtMillis
+        }
+    }
+
+    private fun recordProviderSuccess(source: WeatherDataSource) {
+        synchronized(cacheLock) {
+            providerBackoff.remove(source)
+        }
+    }
+
+    private fun recordProviderFailure(
+        source: WeatherDataSource,
+        nowMillis: Long,
+        httpCode: Int? = null
+    ) {
+        synchronized(cacheLock) {
+            val prev = providerBackoff[source]?.consecutiveFailures ?: 0
+            val nextFailures = (prev + 1).coerceAtMost(8)
+            val delayMs = when (httpCode) {
+                401, 403 -> AUTH_BACKOFF_MS
+                429 -> RATE_LIMIT_BACKOFF_MS
+                else -> {
+                    val multiplier = 1L shl (nextFailures - 1).coerceAtMost(5)
+                    (BACKOFF_BASE_MS * multiplier).coerceAtMost(BACKOFF_MAX_MS)
+                }
+            }
+            providerBackoff[source] = ProviderBackoffState(
+                consecutiveFailures = nextFailures,
+                nextRetryAtMillis = nowMillis + delayMs
+            )
         }
     }
 
@@ -97,7 +164,8 @@ object WeatherFusionEngine {
                 return null
             }
             val fetchAge = nowMillis - entry.bundle.fetchedAtMillis
-            if (fetchAge !in 0L until WEATHER_CACHE_TTL_MS) {
+            val ttlMs = cacheTtlForSource(entry.bundle.source)
+            if (fetchAge !in 0L until ttlMs) {
                 return null
             }
             val validation = WeatherQualityValidator.validateBundle(
@@ -142,8 +210,35 @@ object WeatherFusionEngine {
             longitude = longitude,
             forceRefresh = forceRefresh,
             nowMillis = { System.currentTimeMillis() },
-            primaryMetNorway = {
-                withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+            primaryWeatherApi = {
+                if (!WeatherApiComClient.isKeyConfigured()) {
+                    recordProviderFailure(WeatherDataSource.WEATHER_API_PRIMARY, System.currentTimeMillis(), httpCode = 401)
+                    null
+                } else {
+                    withTimeoutOrNull(WEATHER_API_TIMEOUT_MS) {
+                        runCatching {
+                            WeatherApiComClient.fetchForecastWithMetadata(
+                                latitude = latitude,
+                                longitude = longitude,
+                                forceRefresh = forceRefresh
+                            ).bundle
+                        }.onFailure { err ->
+                            val httpCode = (err as? WeatherApiFetchException)?.httpCode
+                            recordProviderFailure(
+                                WeatherDataSource.WEATHER_API_PRIMARY,
+                                System.currentTimeMillis(),
+                                httpCode = httpCode
+                            )
+                            WeatherQualityValidator.logRejection(
+                                "WeatherAPI.com",
+                                err.message ?: err.javaClass.simpleName
+                            )
+                        }.getOrNull()
+                    }
+                }
+            },
+            secondaryMetNorway = {
+                withTimeoutOrNull(MET_NORWAY_TIMEOUT_MS) {
                     runCatching {
                         WeatherServiceClient.fetchWeatherBundleWithMetadata(
                             latitude = latitude,
@@ -151,6 +246,7 @@ object WeatherFusionEngine {
                             forceRefresh = forceRefresh
                         ).bundle
                     }.onFailure { err ->
+                        recordProviderFailure(WeatherDataSource.MET_NORWAY_PRIMARY, System.currentTimeMillis())
                         WeatherQualityValidator.logRejection(
                             "MET Norway",
                             err.message ?: err.javaClass.simpleName
@@ -158,8 +254,8 @@ object WeatherFusionEngine {
                     }.getOrNull()
                 }
             },
-            fallbackOpenMeteoBest = {
-                withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+            tertiaryOpenMeteo = {
+                withTimeoutOrNull(OPEN_METEO_TIMEOUT_MS) {
                     runCatching {
                         OpenMeteoWeatherClient.fetchOpenMeteoWithMetadata(
                             latitude = latitude,
@@ -168,13 +264,15 @@ object WeatherFusionEngine {
                             model = "best_match"
                         ).bundle
                     }.onFailure { err ->
+                        recordProviderFailure(WeatherDataSource.OPEN_METEO_FALLBACK, System.currentTimeMillis())
                         WeatherQualityValidator.logRejection(
                             "Open-Meteo best_match",
                             err.message ?: err.javaClass.simpleName
                         )
                     }.getOrNull()
                 }
-            }
+            },
+            weatherApiConfigured = WeatherApiComClient.isKeyConfigured()
         )
     }
 
@@ -183,15 +281,17 @@ object WeatherFusionEngine {
         longitude: Double,
         forceRefresh: Boolean,
         nowMillis: () -> Long = { System.currentTimeMillis() },
-        primaryMetNorway: suspend () -> FullWeatherBundle?,
-        fallbackOpenMeteoBest: suspend () -> FullWeatherBundle?
+        primaryWeatherApi: suspend () -> FullWeatherBundle? = { null },
+        secondaryMetNorway: suspend () -> FullWeatherBundle?,
+        tertiaryOpenMeteo: suspend () -> FullWeatherBundle?,
+        weatherApiConfigured: Boolean = true
     ): FullWeatherBundle {
         val startNow = nowMillis()
         if (!forceRefresh) {
             getCachedBundle(latitude, longitude, startNow)?.let { return it }
         }
 
-        val rejectionReasons = ArrayList<String>(2)
+        val rejectionReasons = ArrayList<String>(3)
 
         fun tryAcceptBundle(
             candidate: FullWeatherBundle?,
@@ -217,11 +317,13 @@ object WeatherFusionEngine {
                 nowMillis = fetchNow
             )) {
                 is WeatherValidationResult.Valid -> {
+                    recordProviderSuccess(resolvedSource)
                     putCachedBundle(latitude, longitude, check.bundle)
                     check.bundle
                 }
                 is WeatherValidationResult.Invalid -> {
                     val safeReason = WeatherQualityValidator.sanitizeDiagnosticMessage(check.reason)
+                    recordProviderFailure(resolvedSource, fetchNow)
                     rejectionReasons.add("$sourceName: $safeReason")
                     WeatherQualityValidator.logRejection(sourceName, safeReason)
                     null
@@ -229,21 +331,58 @@ object WeatherFusionEngine {
             }
         }
 
-        // 1. Primary: MET Norway Locationforecast
-        tryAcceptBundle(
-            candidate = primaryMetNorway(),
-            sourceName = "MET Norway",
-            resolvedSource = WeatherDataSource.MET_NORWAY_PRIMARY,
-            sourceSummary = "MET Norway"
-        )?.let { return it }
+        // 1. PRIMARY: WeatherAPI.com (30m cache; skipped cleanly if key missing or in backoff unless forceRefresh)
+        if (!weatherApiConfigured) {
+            rejectionReasons.add("WeatherAPI.com: chưa cấu hình WEATHER_API_KEY")
+        } else if (!forceRefresh && isProviderInBackoff(WeatherDataSource.WEATHER_API_PRIMARY, startNow)) {
+            rejectionReasons.add("WeatherAPI.com: đang tạm nghỉ backoff")
+        } else {
+            val candidate = primaryWeatherApi()
+            val afterPrimaryNow = nowMillis()
+            if (candidate == null && !isProviderInBackoff(WeatherDataSource.WEATHER_API_PRIMARY, afterPrimaryNow)) {
+                recordProviderFailure(WeatherDataSource.WEATHER_API_PRIMARY, afterPrimaryNow)
+            }
+            tryAcceptBundle(
+                candidate = candidate,
+                sourceName = "WeatherAPI.com",
+                resolvedSource = WeatherDataSource.WEATHER_API_PRIMARY,
+                sourceSummary = "WeatherAPI.com"
+            )?.let { return it }
+        }
 
-        // 2. Sole Online Fallback: Open-Meteo best_match
-        tryAcceptBundle(
-            candidate = fallbackOpenMeteoBest(),
-            sourceName = "Open-Meteo best_match",
-            resolvedSource = WeatherDataSource.OPEN_METEO_FALLBACK,
-            sourceSummary = "Open-Meteo best_match"
-        )?.let { return it }
+        // 2. SECONDARY: MET Norway Locationforecast (60m cache)
+        if (!forceRefresh && isProviderInBackoff(WeatherDataSource.MET_NORWAY_PRIMARY, nowMillis())) {
+            rejectionReasons.add("MET Norway: đang tạm nghỉ backoff")
+        } else {
+            val candidate = secondaryMetNorway()
+            val afterMetNow = nowMillis()
+            if (candidate == null && !isProviderInBackoff(WeatherDataSource.MET_NORWAY_PRIMARY, afterMetNow)) {
+                recordProviderFailure(WeatherDataSource.MET_NORWAY_PRIMARY, afterMetNow)
+            }
+            tryAcceptBundle(
+                candidate = candidate,
+                sourceName = "MET Norway",
+                resolvedSource = WeatherDataSource.MET_NORWAY_PRIMARY,
+                sourceSummary = "MET Norway"
+            )?.let { return it }
+        }
+
+        // 3. TERTIARY: Open-Meteo best_match (60m cache)
+        if (!forceRefresh && isProviderInBackoff(WeatherDataSource.OPEN_METEO_FALLBACK, nowMillis())) {
+            rejectionReasons.add("Open-Meteo best_match: đang tạm nghỉ backoff")
+        } else {
+            val candidate = tertiaryOpenMeteo()
+            val afterOmNow = nowMillis()
+            if (candidate == null && !isProviderInBackoff(WeatherDataSource.OPEN_METEO_FALLBACK, afterOmNow)) {
+                recordProviderFailure(WeatherDataSource.OPEN_METEO_FALLBACK, afterOmNow)
+            }
+            tryAcceptBundle(
+                candidate = candidate,
+                sourceName = "Open-Meteo best_match",
+                resolvedSource = WeatherDataSource.OPEN_METEO_FALLBACK,
+                sourceSummary = "Open-Meteo best_match"
+            )?.let { return it }
+        }
 
         val detail = rejectionReasons.joinToString(" | ").ifBlank {
             "Không thể kết nối các nguồn dữ liệu thời tiết"

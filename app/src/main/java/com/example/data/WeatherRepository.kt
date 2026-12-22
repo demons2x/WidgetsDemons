@@ -8,7 +8,6 @@ import com.example.location.LocFix
 import com.example.location.LocFixSelector
 import com.example.model.FullWeatherBundle
 import com.example.weather.DefaultCoordinateWeatherProvider
-import com.example.weather.HonorSystemWeatherReader
 import com.example.weather.WeatherProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -48,9 +47,6 @@ class WeatherRepository(
         "Context is required when using default WeatherProvider"
     }.let(::DefaultCoordinateWeatherProvider),
     private val reverseGeocoder: CoordinateReverseGeocoder = BigDataCloudReverseGeocoder,
-    private val offlineWeatherReader: (Long) -> FullWeatherBundle? = { now ->
-        context?.applicationContext?.let { HonorSystemWeatherReader.readFromSystemWeather(it, now) }
-    },
     private val networkAvailabilityCheck: () -> Boolean = {
         context?.applicationContext?.let(::checkNetworkAvailable) ?: true
     }
@@ -85,35 +81,6 @@ class WeatherRepository(
                 longitude = longitude,
                 forceRefresh = forceRefresh
             )
-        }
-    }
-
-    fun fetchOfflineSystemWeather(
-        latitude: Double,
-        longitude: Double
-    ): Result<FullWeatherBundle> {
-        if (!LocFixSelector.isValidCoordinateValues(latitude, longitude)) {
-            return Result.failure(IllegalArgumentException("Tọa độ không hợp lệ"))
-        }
-        val now = System.currentTimeMillis()
-        val offline = runCatching { offlineWeatherReader(now) }.getOrNull()
-            ?: return Result.failure(IllegalStateException("Không có dữ liệu thời tiết hệ thống ngoại tuyến"))
-        val normalized = offline.copy(
-            source = com.example.model.WeatherDataSource.HONOR_SYSTEM_WEATHER,
-            sourceSummary = "Honor/Huawei (Ngoại tuyến)",
-            fetchedAtMillis = now
-        )
-        return when (val check = com.example.weather.WeatherQualityValidator.validateBundle(
-            bundle = normalized,
-            requestedLatitude = latitude,
-            requestedLongitude = longitude,
-            nowMillis = now
-        )) {
-            is com.example.weather.WeatherValidationResult.Valid -> Result.success(check.bundle)
-            is com.example.weather.WeatherValidationResult.Invalid -> {
-                com.example.weather.WeatherQualityValidator.logRejection("Honor System", check.reason)
-                Result.failure(IllegalStateException("Dữ liệu ngoại tuyến không hợp lệ: ${check.reason}"))
-            }
         }
     }
 

@@ -428,13 +428,13 @@ object OrbGlassHudWidgetRenderer {
         pStroke.shader = null
     }
 
-    private fun buildCenterPodPath(layout: OrbLayout, out: Path) {
+    private fun buildCenterPodPath(layout: OrbLayout, out: Path, outerCornerRadius: Float) {
         val b = layout.podBounds
         val cx = b.centerX()
         val top = b.top
         val bot = b.bottom
         val topFlatHalfW = (layout.orbR * 0.88f).coerceIn(132f, 174f)
-        val cornerR = 46f
+        val cornerR = outerCornerRadius.coerceIn(0f, minOf(topFlatHalfW * 0.65f, b.height() * 0.24f))
         val neckTopY = layout.discCy - layout.discR * 0.56f
         val neckBotY = layout.discCy + layout.discR * 0.56f
 
@@ -766,7 +766,11 @@ object OrbGlassHudWidgetRenderer {
         includeWeatherEffects: Boolean
     ) {
         val w = layout.podBounds
-        buildCenterPodPath(layout, podPath)
+        val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H
+        )
+        buildCenterPodPath(layout, podPath, outerCorner)
         val glassBounds = RectF(
             layout.orbCx - layout.orbR * 1.65f,
             w.top,

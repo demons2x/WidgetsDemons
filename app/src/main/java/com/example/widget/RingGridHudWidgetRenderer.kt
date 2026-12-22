@@ -285,8 +285,13 @@ object RingGridHudWidgetRenderer {
         val botShell = if (isCustomBg) HudTelemetryMetrics.lerpRgb(customBg, Color.BLACK, 0.28f) else Color.rgb(242, 246, 252)
 
         // 1. Outer translucent Liquid Glass container + atmosphere wash
+        val shellCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(layout.outerBounds.width(), layout.outerBounds.height()) * 0.48f
+        )
         outerShellPath.reset()
-        outerShellPath.addRoundRect(layout.outerBounds, 42f, 42f, Path.Direction.CW)
+        outerShellPath.addRoundRect(layout.outerBounds, shellCorner, shellCorner, Path.Direction.CW)
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
             path = outerShellPath,

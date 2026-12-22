@@ -135,18 +135,19 @@ enum class WeatherDataSource(
     val label: String,
     val isForecastModel: Boolean = false
 ) {
-    MET_NORWAY_PRIMARY("Dự báo chính (MET Norway)", isForecastModel = true),
-    OPEN_METEO_FALLBACK("Dự báo dự phòng (Open-Meteo)", isForecastModel = true),
-    HONOR_SYSTEM_WEATHER("Thời tiết hệ thống (Ngoại tuyến)", isForecastModel = false),
+    WEATHER_API_PRIMARY("Dự báo chính (WeatherAPI.com)", isForecastModel = true),
+    MET_NORWAY_PRIMARY("Dự báo phụ 1 (MET Norway)", isForecastModel = true),
+    OPEN_METEO_FALLBACK("Dự báo phụ 2 (Open-Meteo)", isForecastModel = true),
     CACHED_OFFLINE("Dữ liệu lưu đệm cũ (Ngoại tuyến)", isForecastModel = false),
     UNAVAILABLE("Chưa có dữ liệu thời tiết", isForecastModel = false),
 
-    // Legacy aliases retained only for safe backward-compatible cache deserialization
-    LIVE_OPEN_METEO("Dự báo dự phòng (Open-Meteo)", isForecastModel = true),
-    FORECAST_FALLBACK("Dự báo chính (MET Norway)", isForecastModel = true),
+    // Legacy aliases retained ONLY for safe backward-compatible cache deserialization
+    HONOR_SYSTEM_WEATHER("Thời tiết hệ thống (Lưu trữ cũ)", isForecastModel = false),
+    LIVE_OPEN_METEO("Dự báo phụ 2 (Open-Meteo)", isForecastModel = true),
+    FORECAST_FALLBACK("Dự báo phụ 1 (MET Norway)", isForecastModel = true),
     MULTI_SOURCE_CONSENSUS("Tổng hợp mô hình dự báo", isForecastModel = true),
-    WTTR_FALLBACK("Dự phòng (wttr.in)", isForecastModel = true),
-    METAR_OBSERVATION("Quan trắc sân bay (METAR)", isForecastModel = false)
+    WTTR_FALLBACK("Dự phòng cũ (wttr.in)", isForecastModel = true),
+    METAR_OBSERVATION("Quan trắc cũ (METAR)", isForecastModel = false)
 }
 
 @JsonClass(generateAdapter = true)
@@ -207,11 +208,42 @@ data class FullWeatherBundle(
     val fetchedAtMillis: Long = 0L
 )
 
+object WidgetCornerRadius {
+    const val MIN_DP = 0
+    const val MAX_DP = 48
+    const val STEP_DP = 1
+    const val DEFAULT_DP = 24
+    private const val REFERENCE_WIDGET_HEIGHT_DP = 160f
+
+    fun clampDp(valueDp: Float): Int {
+        if (!valueDp.isFinite()) return DEFAULT_DP
+        return kotlin.math.round(valueDp).toInt().coerceIn(MIN_DP, MAX_DP)
+    }
+
+    fun clampDp(valueDp: Int): Int {
+        return valueDp.coerceIn(MIN_DP, MAX_DP)
+    }
+
+    fun snapDp(valueDp: Float): Int = clampDp(valueDp)
+
+    fun toLogicalRadius(
+        cornerRadiusDp: Int,
+        logicalHeight: Float = 780f,
+        maxRadius: Float = Float.MAX_VALUE
+    ): Float {
+        val clamped = clampDp(cornerRadiusDp)
+        if (clamped == 0) return 0f
+        val raw = clamped * (logicalHeight / REFERENCE_WIDGET_HEIGHT_DP)
+        return raw.coerceIn(0f, maxRadius.coerceAtLeast(0f))
+    }
+}
+
 data class WidgetCustomizationConfig(
     val accentColorArgb: Int = 0xFF00E5FF.toInt(),
     val backgroundTintArgb: Int = 0xFF0A1220.toInt(),
     val fontScale: Float = 1.0f,
     val spacingScale: Float = 1.0f,
+    val widgetCornerRadiusDp: Int = WidgetCornerRadius.DEFAULT_DP,
     val clockStyle: ClockStyle = ClockStyle.CLOCK_WEATHER_COMBO,
     val showSeconds: Boolean = false,
     val showLunarDate: Boolean = true,

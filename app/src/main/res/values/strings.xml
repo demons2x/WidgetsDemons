@@ -40,4 +40,15 @@
     <string name="honor_glass_device_supported">Thiết bị hiện tại được nhận diện là HONOR.</string>
     <string name="honor_glass_device_unsupported">Thiết bị hiện tại không phải HONOR — công tắc vẫn được lưu nhưng không đổi giao diện widget trên máy này.</string>
     <string name="honor_glass_note">Lưu ý: thẻ card_background_layer là suy luận từ Widget Pro, chưa kiểm chứng trên firmware Honor thực tế. Hãy gỡ rồi thêm lại widget sau khi bật/tắt nếu launcher không tự làm mới layout.</string>
+    <string name="widget_corner_radius_section_title">KÍCH THƯỚC &amp; GÓC</string>
+    <string name="widget_corner_radius_section_desc">Điều chỉnh kích thước và góc bo widget.</string>
+    <string name="widget_corner_radius_title">Bo góc widget: %1$d dp</string>
+    <string name="widget_corner_radius_guide">Chạm và kéo núm tròn để điều chỉnh. Chạm vào nút - / + để thay đổi từng bước. Kéo về 0 dp để có góc vuông, tăng giá trị để bo tròn nhiều hơn. Sử dụng Đặt lại để khôi phục góc mặc định của widget.</string>
+    <string name="widget_corner_radius_reset">Đặt lại</string>
+    <string name="cd_widget_corner_radius_decrease">Giảm bo góc widget 1 dp</string>
+    <string name="cd_widget_corner_radius_increase">Tăng bo góc widget 1 dp</string>
+    <string name="cd_widget_corner_radius_preview">Xem trước góc bo widget %1$d dp</string>
+    <string name="widget_corner_radius_min">0 dp</string>
+    <string name="widget_corner_radius_mid">24 dp (mặc định)</string>
+    <string name="widget_corner_radius_max">48 dp</string>
 </resources>

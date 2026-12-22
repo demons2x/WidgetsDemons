@@ -332,7 +332,11 @@ object PresetWidgetRenderer {
 
         val margin = 8f
         val bounds = RectF(margin, margin, logicalW - margin, LOGICAL_H - margin)
-        val cornerR = 56f
+        val cornerR = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = LOGICAL_H,
+            maxRadius = minOf(bounds.width(), bounds.height()) * 0.48f
+        )
         val outerPath = Path().apply {
             addRoundRect(bounds, cornerR, cornerR, Path.Direction.CW)
         }

@@ -265,8 +265,13 @@ object SplitHudWidgetRenderer {
         canvas.scale(scale, scale)
 
         // 1. Outer Liquid Glass Chamber
+        val shellCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H,
+            maxRadius = minOf(layout.shell.width(), layout.shell.height()) * 0.48f
+        )
         outerPath.reset()
-        outerPath.addRoundRect(layout.shell, 40f, 40f, Path.Direction.CW)
+        outerPath.addRoundRect(layout.shell, shellCorner, shellCorner, Path.Direction.CW)
 
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()

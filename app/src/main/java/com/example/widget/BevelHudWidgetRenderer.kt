@@ -285,7 +285,11 @@ object BevelHudWidgetRenderer {
         val botShell = if (isCustomBg) HudTelemetryMetrics.lerpRgb(customBg, Color.BLACK, 0.28f) else Color.rgb(242, 246, 252)
 
         // 1. Top-notched chamfered Liquid Glass outer shell + atmosphere wash
-        buildOuterNotchedShellPath(layout.outerBounds, outerShellPath)
+        val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H
+        )
+        buildOuterNotchedShellPath(layout.outerBounds, outerShellPath, outerCorner)
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
             path = outerShellPath,
@@ -331,10 +335,15 @@ object BevelHudWidgetRenderer {
         canvas.drawFilter = prevFilter
     }
 
-    private fun buildOuterNotchedShellPath(b: RectF, out: Path) {
-        val r = 42f
+    private fun buildOuterNotchedShellPath(b: RectF, out: Path, cornerRadius: Float) {
         val notchLeft = b.left + b.width() * 0.315f
         val notchRight = b.left + b.width() * 0.625f
+        val maxSafeR = minOf(
+            b.height() * 0.48f,
+            (notchLeft - b.left - 12f).coerceAtLeast(12f),
+            (b.right - notchRight - 12f).coerceAtLeast(12f)
+        )
+        val r = cornerRadius.coerceIn(0f, maxSafeR)
         val notchDepth = 22f
         val slopeW = 28f
         val dipY = b.top + notchDepth

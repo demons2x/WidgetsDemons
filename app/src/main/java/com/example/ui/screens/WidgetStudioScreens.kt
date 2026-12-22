@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,20 +26,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.RoundedCorner
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,20 +50,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.model.ClockStyle
 import com.example.model.HudTelemetryState
+import com.example.model.WidgetCornerRadius
 import com.example.model.WidgetCustomizationConfig
 import com.example.model.WidgetPresetStyle
+import com.example.ui.components.GlassCircleIconButton
+import com.example.ui.components.GlassPillChip
+import com.example.ui.components.GlassPrimaryButton
+import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
 import com.example.ui.theme.LocalHudGlassTokens
 import com.example.weather.HtcWeatherAssets
@@ -112,12 +130,22 @@ fun WidgetGalleryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Thư viện Widget", style = MaterialTheme.typography.titleLarge, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
-                Text("${WidgetPresetStyle.entries.size} phong cách Liquid Glass & HTC có thể ghim và kéo giãn", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = "Thư viện Widget",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${WidgetPresetStyle.entries.size} phong cách Liquid Glass & HTC có thể ghim và kéo giãn",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.glassTextSecondary
+                )
             }
-            OutlinedButton(
+            GlassSecondaryButton(
                 onClick = onOpenCustomizer,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 modifier = Modifier.testTag("gallery_open_customizer")
             ) {
                 Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -127,28 +155,45 @@ fun WidgetGalleryScreen(
         }
 
         WidgetPresetStyle.entries.forEach { preset ->
-            LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+            LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(preset.displayName, style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
-                        Text(preset.sizeLabel, style = MaterialTheme.typography.labelMedium, color = tokens.accentCyan)
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = preset.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.glassTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = preset.sizeLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.accentCyan
+                        )
                     }
-                    Button(
+                    GlassPrimaryButton(
                         onClick = { onPinWidgetStyle(preset) },
-                        modifier = Modifier.testTag("pin_preset_${preset.name.lowercase()}"),
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accentCyan)
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("pin_preset_${preset.name.lowercase()}")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.AddToHomeScreen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Ghim")
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(preset.description, style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+                Text(
+                    text = preset.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.glassTextSecondary
+                )
                 Spacer(modifier = Modifier.height(10.dp))
 
                 WidgetPresetLiveCanvas(
@@ -187,6 +232,12 @@ fun WidgetGalleryScreen(
 fun WidgetCustomizeScreen(
     hudState: HudTelemetryState,
     onUpdateCustomization: (WidgetCustomizationConfig) -> Unit,
+    onUpdateWidgetCornerRadius: (Int, Boolean) -> Unit = { dp, _ ->
+        onUpdateCustomization(hudState.customization.copy(widgetCornerRadiusDp = dp))
+    },
+    onResetWidgetCornerRadius: () -> Unit = {
+        onUpdateCustomization(hudState.customization.copy(widgetCornerRadiusDp = WidgetCornerRadius.DEFAULT_DP))
+    },
     onResetCustomization: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -213,22 +264,36 @@ fun WidgetCustomizeScreen(
     }
     var previewPreset by remember { mutableStateOf(WidgetPresetStyle.COMBO_5X2) }
     val cfg = hudState.customization
+    var previewCornerDp by remember(cfg.widgetCornerRadiusDp) {
+        mutableIntStateOf(WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp))
+    }
+    val previewHudState = remember(hudState, previewCornerDp) {
+        if (previewCornerDp == cfg.widgetCornerRadiusDp) {
+            hudState
+        } else {
+            hudState.copy(customization = cfg.copy(widgetCornerRadiusDp = previewCornerDp))
+        }
+    }
 
-    val accentSwatches = listOf(
-        0xFF00E5FF.toInt(),
-        0xFF4ADE80.toInt(),
-        0xFFB967FF.toInt(),
-        0xFFFF8A65.toInt(),
-        0xFF38BDF8.toInt(),
-        0xFFFACC15.toInt()
-    )
-    val bgSwatches = listOf(
-        0xFF0A1220.toInt(),
-        0xFF0E1B34.toInt(),
-        0xFF1A1033.toInt(),
-        0xFF092226.toInt(),
-        0xFF24131E.toInt()
-    )
+    val accentSwatches = remember {
+        listOf(
+            0xFF00E5FF.toInt(),
+            0xFF4ADE80.toInt(),
+            0xFFB967FF.toInt(),
+            0xFFFF8A65.toInt(),
+            0xFF38BDF8.toInt(),
+            0xFFFACC15.toInt()
+        )
+    }
+    val bgSwatches = remember {
+        listOf(
+            0xFF0A1220.toInt(),
+            0xFF0E1B34.toInt(),
+            0xFF1A1033.toInt(),
+            0xFF092226.toInt(),
+            0xFF24131E.toInt()
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -238,35 +303,32 @@ fun WidgetCustomizeScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ScreenHeaderBar(
-                title = "Tùy chỉnh Widget",
-                subtitle = "Áp dụng trực tiếp cho widget màn hình chính",
-                onBack = onBack
-            )
-        }
+        ScreenHeaderBar(
+            title = "Tùy chỉnh Widget",
+            subtitle = "Áp dụng trực tiếp cho widget màn hình chính",
+            onBack = onBack
+        )
 
         // Live Preview Switcher
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 WidgetPresetStyle.entries.forEach { preset ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = previewPreset == preset,
                         onClick = { previewPreset = preset },
-                        label = { Text(preset.displayName) }
-                    )
+                        selectedAccent = tokens.accentCyan,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(preset.displayName, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
             WidgetPresetLiveCanvas(
-                state = hudState,
+                state = previewHudState,
                 preset = previewPreset,
                 fonts = fonts,
                 modifier = Modifier
@@ -293,34 +355,49 @@ fun WidgetCustomizeScreen(
         }
 
         // Clock Style Selection
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
-            Text("Kiểu đồng hồ", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+            Text(
+                text = "Kiểu đồng hồ",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ClockStyle.entries.forEach { style ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = cfg.clockStyle == style,
                         onClick = { onUpdateCustomization(cfg.copy(clockStyle = style)) },
-                        label = { Text(style.displayName) }
-                    )
+                        selectedAccent = tokens.accentIndigo,
+                        useSolidSelectedFill = true,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text(style.displayName)
+                    }
                 }
             }
         }
 
         // Colors & Glass Sliders
-        LiquidGlassSurfaceCard(accentColor = tokens.accentPurple) {
-            Text("Màu nhấn & Màu nền kính", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+            Text(
+                text = "Màu nhấn & Màu nền kính",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Text("Màu nhấn Neon", style = MaterialTheme.typography.labelMedium, color = tokens.glassTextSecondary)
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 accentSwatches.forEach { argb ->
                     val selected = cfg.accentColorArgb == argb
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(Color(argb))
@@ -336,11 +413,12 @@ fun WidgetCustomizeScreen(
             Spacer(modifier = Modifier.height(12.dp))
             Text("Sắc độ nền Liquid Glass", style = MaterialTheme.typography.labelMedium, color = tokens.glassTextSecondary)
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 bgSwatches.forEach { argb ->
                     val selected = cfg.backgroundTintArgb == argb
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(Color(argb))
@@ -359,20 +437,45 @@ fun WidgetCustomizeScreen(
             Slider(
                 value = cfg.fontScale,
                 onValueChange = { onUpdateCustomization(cfg.copy(fontScale = it)) },
-                valueRange = 0.85f..1.16f
+                valueRange = 0.85f..1.16f,
+                colors = glassSliderColors()
             )
 
             Text("Khoảng cách bố cục: ${(cfg.spacingScale * 100f).roundToInt()}%", color = tokens.glassTextPrimary)
             Slider(
                 value = cfg.spacingScale,
                 onValueChange = { onUpdateCustomization(cfg.copy(spacingScale = it)) },
-                valueRange = 0.85f..1.16f
+                valueRange = 0.85f..1.16f,
+                colors = glassSliderColors()
+            )
+        }
+
+        // KÍCH THƯỚC & GÓC (0 dp - 48 dp, continuous Slider, - / + 1 dp, Đặt lại)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+            WidgetCornerRadiusControl(
+                cornerRadiusDp = previewCornerDp,
+                onCornerRadiusPreview = { dp -> previewCornerDp = dp },
+                onCornerRadiusCommit = { dp, immediate ->
+                    previewCornerDp = dp
+                    onUpdateWidgetCornerRadius(dp, immediate)
+                },
+                onReset = {
+                    previewCornerDp = WidgetCornerRadius.DEFAULT_DP
+                    onResetWidgetCornerRadius()
+                },
+                testTagPrefix = "widget_corner_radius"
             )
         }
 
         // Visibility Toggles
-        LiquidGlassSurfaceCard(accentColor = tokens.accentGreen) {
-            Text("Hiển thị / Ẩn thành phần", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+            Text(
+                text = "Hiển thị / Ẩn thành phần",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             ToggleSwitchRow("Hiển thị giây (:ss)", cfg.showSeconds) {
                 onUpdateCustomization(cfg.copy(showSeconds = it))
             }
@@ -396,7 +499,7 @@ fun WidgetCustomizeScreen(
             }
         }
 
-        OutlinedButton(
+        GlassSecondaryButton(
             onClick = onResetCustomization,
             modifier = Modifier
                 .fillMaxWidth()
@@ -408,6 +511,31 @@ fun WidgetCustomizeScreen(
         }
     }
 }
+
+@Composable
+private fun glassSliderColors() = SliderDefaults.colors(
+    thumbColor = LocalHudGlassTokens.current.accentCyan,
+    activeTrackColor = LocalHudGlassTokens.current.accentCyan,
+    inactiveTrackColor = if (LocalHudGlassTokens.current.isDark) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color(0x240B192C)
+    }
+)
+
+@Composable
+private fun glassSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LocalHudGlassTokens.current.accentGreen,
+    checkedTrackColor = LocalHudGlassTokens.current.accentBlue.copy(alpha = 0.42f),
+    checkedBorderColor = LocalHudGlassTokens.current.accentGreen.copy(alpha = 0.70f),
+    uncheckedThumbColor = LocalHudGlassTokens.current.glassTextSecondary,
+    uncheckedTrackColor = if (LocalHudGlassTokens.current.isDark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color(0x180B192C)
+    },
+    uncheckedBorderColor = LocalHudGlassTokens.current.glassBorderHighlight.copy(alpha = 0.28f)
+)
 
 @Composable
 private fun WidgetPresetLiveCanvas(
@@ -504,16 +632,40 @@ private fun WidgetPresetLiveCanvas(
     }
 
     val tokens = LocalHudGlassTokens.current
-    val previewBackdropColors = if (tokens.isDark) {
-        listOf(Color(0xFF09090B), Color(0xFF18181B), Color(0xFF0C0C0E))
-    } else {
-        listOf(Color(0xFF1F2024), Color(0xFF2E3036), Color(0xFF18181C))
-    }
     val spriteEpoch by HtcWeatherAssets.spriteReadyEpoch.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(previewBackdropColors))
+            .clip(RoundedCornerShape(18.dp))
+            .drawWithCache {
+                val cr = 18.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val inset = strokePx * 0.5f
+                val bgBrush = Brush.linearGradient(
+                    colors = if (tokens.isDark) {
+                        listOf(Color(0xFF0A1828), Color(0xFF14273E), Color(0xFF0A1526))
+                    } else {
+                        listOf(Color(0xFF162436), Color(0xFF233852), Color(0xFF101C2B))
+                    }
+                )
+                val rimBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.06f),
+                        tokens.accentCyan.copy(alpha = 0.22f)
+                    )
+                )
+                val borderSize = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f))
+                onDrawBehind {
+                    drawRoundRect(brush = bgBrush, cornerRadius = CornerRadius(cr, cr))
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = Offset(inset, inset),
+                        size = borderSize,
+                        cornerRadius = CornerRadius((cr - inset).coerceAtLeast(0f), (cr - inset).coerceAtLeast(0f)),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
             .then(tapModifier)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -559,7 +711,189 @@ private fun ToggleSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = glassSwitchColors(),
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
+        )
+    }
+}
+
+@Composable
+fun WidgetCornerRadiusControl(
+    cornerRadiusDp: Int,
+    onCornerRadiusPreview: (Int) -> Unit,
+    onCornerRadiusCommit: (dp: Int, immediate: Boolean) -> Unit,
+    onReset: () -> Unit,
+    testTagPrefix: String = "widget_corner_radius"
+) {
+    val tokens = LocalHudGlassTokens.current
+    val clampedDp = WidgetCornerRadius.clampDp(cornerRadiusDp)
+    val previewShape = RoundedCornerShape((clampedDp * 0.45f).coerceIn(0f, 18f).dp)
+    val previewDesc = stringResource(R.string.cd_widget_corner_radius_preview, clampedDp)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.RoundedCorner,
+                    contentDescription = null,
+                    tint = tokens.accentCyan,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = stringResource(R.string.widget_corner_radius_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = tokens.glassTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.widget_corner_radius_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.glassTextSecondary
+                    )
+                }
+            }
+            GlassSecondaryButton(
+                onClick = onReset,
+                enabled = clampedDp != WidgetCornerRadius.DEFAULT_DP,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("${testTagPrefix}_reset")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(stringResource(R.string.widget_corner_radius_reset), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.widget_corner_radius_title, clampedDp),
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.accentCyan,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("${testTagPrefix}_label")
+            )
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(34.dp)
+                    .clip(previewShape)
+                    .background(tokens.accentCyan.copy(alpha = 0.16f))
+                    .border(1.5.dp, tokens.accentCyan, previewShape)
+                    .semantics { contentDescription = previewDesc },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "$clampedDp dp",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GlassCircleIconButton(
+                onClick = {
+                    val next = WidgetCornerRadius.clampDp(clampedDp - WidgetCornerRadius.STEP_DP)
+                    onCornerRadiusCommit(next, false)
+                },
+                enabled = clampedDp > WidgetCornerRadius.MIN_DP,
+                accentTint = if (clampedDp > WidgetCornerRadius.MIN_DP) tokens.accentCyan else tokens.glassTextSecondary,
+                modifier = Modifier.testTag("${testTagPrefix}_decrease")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Remove,
+                    contentDescription = stringResource(R.string.cd_widget_corner_radius_decrease),
+                    tint = if (clampedDp > WidgetCornerRadius.MIN_DP) tokens.glassTextPrimary else tokens.glassTextSecondary.copy(alpha = 0.4f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Slider(
+                value = clampedDp.toFloat(),
+                onValueChange = { raw ->
+                    val next = WidgetCornerRadius.clampDp(raw)
+                    if (next != clampedDp) {
+                        onCornerRadiusPreview(next)
+                    }
+                },
+                onValueChangeFinished = {
+                    onCornerRadiusCommit(clampedDp, true)
+                },
+                valueRange = WidgetCornerRadius.MIN_DP.toFloat()..WidgetCornerRadius.MAX_DP.toFloat(),
+                colors = glassSliderColors(),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${testTagPrefix}_slider")
+            )
+
+            GlassCircleIconButton(
+                onClick = {
+                    val next = WidgetCornerRadius.clampDp(clampedDp + WidgetCornerRadius.STEP_DP)
+                    onCornerRadiusCommit(next, false)
+                },
+                enabled = clampedDp < WidgetCornerRadius.MAX_DP,
+                accentTint = if (clampedDp < WidgetCornerRadius.MAX_DP) tokens.accentCyan else tokens.glassTextSecondary,
+                modifier = Modifier.testTag("${testTagPrefix}_increase")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = stringResource(R.string.cd_widget_corner_radius_increase),
+                    tint = if (clampedDp < WidgetCornerRadius.MAX_DP) tokens.glassTextPrimary else tokens.glassTextSecondary.copy(alpha = 0.4f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 56.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.widget_corner_radius_min),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (clampedDp == WidgetCornerRadius.MIN_DP) tokens.accentCyan else tokens.glassTextSecondary
+            )
+            Text(
+                text = stringResource(R.string.widget_corner_radius_mid),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (clampedDp == WidgetCornerRadius.DEFAULT_DP) tokens.accentCyan else tokens.glassTextSecondary
+            )
+            Text(
+                text = stringResource(R.string.widget_corner_radius_max),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (clampedDp == WidgetCornerRadius.MAX_DP) tokens.accentCyan else tokens.glassTextSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.widget_corner_radius_guide),
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.glassTextSecondary
         )
     }
 }

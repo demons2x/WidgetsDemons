@@ -285,6 +285,7 @@ object WidgetCoordinator {
             append(state.customization.backgroundTintArgb).append('|')
             append((state.customization.fontScale * 100f).roundToInt()).append('|')
             append((state.customization.spacingScale * 100f).roundToInt()).append('|')
+            append("cr=").append(com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)).append('|')
             append(state.customization.showLunarDate).append('|')
             append(state.customization.showWeatherSection).append('|')
             append(state.customization.showBatteryTab).append('|')
@@ -398,6 +399,13 @@ object WidgetCoordinator {
         val weatherActive = state.customization.showWeatherSection
 
         return RemoteViews(appContext.packageName, layoutRes).apply {
+            if (honorActive) {
+                setInt(
+                    android.R.id.background,
+                    "setBackgroundResource",
+                    HonorGlassMode.resolveRootBackgroundRes(state.customization.widgetCornerRadiusDp)
+                )
+            }
             if (renderedUri != null) {
                 setImageViewUri(R.id.style_widget_image, renderedUri)
             } else {

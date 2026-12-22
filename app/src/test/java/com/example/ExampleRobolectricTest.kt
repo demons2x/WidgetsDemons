@@ -92,7 +92,6 @@ class ExampleRobolectricTest {
                 }
             },
             reverseGeocoder = CoordinateReverseGeocoder { _, _ -> null },
-            offlineWeatherReader = { null },
             networkAvailabilityCheck = { false }
         )
         val repo = HudPreferencesRepository(
@@ -252,7 +251,6 @@ class ExampleRobolectricTest {
                 }
             },
             reverseGeocoder = CoordinateReverseGeocoder { _, _ -> null },
-            offlineWeatherReader = { null },
             networkAvailabilityCheck = { false }
         )
         val repo = HudPreferencesRepository(
@@ -318,7 +316,6 @@ class ExampleRobolectricTest {
                 }
             },
             reverseGeocoder = CoordinateReverseGeocoder { _, _ -> null },
-            offlineWeatherReader = { null },
             networkAvailabilityCheck = { false }
         )
         val repo = HudPreferencesRepository(
@@ -364,28 +361,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun sameLocationCacheTakesPrecedenceOverHonorOffline_andHonorUsedOnlyWhenNoCache() = runTest {
+    fun failedOnlineRefresh_keepsSameLocationCache_andReturnsUnavailableWhenNoCache() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         HudPreferencesRepository.clearInMemoryCachesForTests()
         com.example.weather.WeatherFusionEngine.invalidateCoordinateCache()
 
-        val now = System.currentTimeMillis()
-        var honorReaderCalls = 0
-        val honorOfflineBundle = FullWeatherBundle(
-            currentTempC = 27,
-            highTempC = 32,
-            lowTempC = 23,
-            weatherCode = 3,
-            isDay = true,
-            conditionLabel = "Nhiều mây",
-            source = WeatherDataSource.HONOR_SYSTEM_WEATHER,
-            sourceSummary = "Honor/Huawei (Ngoại tuyến)",
-            latitude = 10.0452,
-            longitude = 105.7469,
-            validAtMillis = now - 30L * 60_000L,
-            fetchedAtMillis = now
-        )
-        val failingOnlineWithHonorOfflineRepo = WeatherRepository(
+        val failingOnlineRepo = WeatherRepository(
             context = context,
             weatherProvider = object : WeatherProvider {
                 override suspend fun fetchWeatherByCoordinates(
@@ -393,21 +374,18 @@ class ExampleRobolectricTest {
                     longitude: Double,
                     forceRefresh: Boolean
                 ): FullWeatherBundle {
-                    throw IllegalStateException("HTTP 503 from https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=$latitude&lon=$longitude")
+                    throw IllegalStateException("HTTP 503 from https://api.weatherapi.com/v1/forecast.json?key=SECRET123&q=$latitude,$longitude")
                 }
             },
             reverseGeocoder = CoordinateReverseGeocoder { _, _ -> null },
-            offlineWeatherReader = {
-                honorReaderCalls++
-                honorOfflineBundle
-            },
             networkAvailabilityCheck = { true }
         )
         val repo = HudPreferencesRepository(
             context = context,
-            weatherRepository = failingOnlineWithHonorOfflineRepo
+            weatherRepository = failingOnlineRepo
         )
 
+        val now = System.currentTimeMillis()
         val canTho = CityOption("Cần Thơ", "Cần Thơ", "Việt Nam", 10.0452, 105.7469)
         repo.saveCity(canTho)
         val cachedValidAt = now - 4L * 3600_000L
@@ -420,8 +398,8 @@ class ExampleRobolectricTest {
                 weatherCode = 1,
                 isDay = true,
                 conditionLabel = "Ít mây",
-                source = WeatherDataSource.MET_NORWAY_PRIMARY,
-                sourceSummary = "MET Norway",
+                source = WeatherDataSource.WEATHER_API_PRIMARY,
+                sourceSummary = "WeatherAPI.com",
                 latitude = canTho.latitude,
                 longitude = canTho.longitude,
                 validAtMillis = cachedValidAt,
@@ -431,7 +409,7 @@ class ExampleRobolectricTest {
             targetLongitude = canTho.longitude
         )
 
-        // Case A: Online fails AND same-coordinate cache exists -> must keep CACHED_OFFLINE, never call Honor offline
+        // Case A: Online fails AND same-coordinate cache exists -> must keep CACHED_OFFLINE and redact secrets/coords
         val cachedFirstState = repo.buildCurrentHudState(
             forceWeatherRefresh = true,
             allowNetworkWeatherFetch = true,
@@ -441,25 +419,22 @@ class ExampleRobolectricTest {
         assertEquals(WeatherDataSource.CACHED_OFFLINE, cachedFirstState.weatherSource)
         assertTrue(cachedFirstState.isWeatherStale)
         assertTrue(cachedFirstState.isWeatherFromCache)
-        assertEquals(0, honorReaderCalls)
         val sanitizedErr = requireNotNull(cachedFirstState.weatherError)
+        assertFalse(sanitizedErr.contains("SECRET123"))
         assertFalse(sanitizedErr.contains("10.0452"))
         assertFalse(sanitizedErr.contains("105.7469"))
 
-        // Case B: Switch to another city without cache & online fails -> Honor offline used as last resort
+        // Case B: Switch to another city without cache & online fails -> UNAVAILABLE (no unapproved provider fallback)
         val vinhLong = CityOption("Vĩnh Long", "Vĩnh Long", "Việt Nam", 10.2537, 105.9722)
         repo.saveCity(vinhLong)
-        val honorFallbackState = repo.buildCurrentHudState(
+        val unavailableState = repo.buildCurrentHudState(
             forceWeatherRefresh = true,
             allowNetworkWeatherFetch = true,
             skipGpsCheck = true
         )
-        assertEquals(1, honorReaderCalls)
-        assertEquals(27, honorFallbackState.currentTempC)
-        assertEquals(WeatherDataSource.HONOR_SYSTEM_WEATHER, honorFallbackState.weatherSource)
-        assertFalse(honorFallbackState.isWeatherStale)
-        assertFalse(honorFallbackState.isWeatherFromCache)
-        assertNotNull(honorFallbackState.weatherError)
+        assertEquals(null, unavailableState.currentTempC)
+        assertEquals(WeatherDataSource.UNAVAILABLE, unavailableState.weatherSource)
+        assertNotNull(unavailableState.weatherError)
     }
 
     @Test
@@ -480,7 +455,6 @@ class ExampleRobolectricTest {
                 }
             },
             reverseGeocoder = CoordinateReverseGeocoder { _, _ -> null },
-            offlineWeatherReader = { null },
             networkAvailabilityCheck = { false }
         )
         val repo = HudPreferencesRepository(

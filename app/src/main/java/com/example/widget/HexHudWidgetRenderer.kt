@@ -379,7 +379,7 @@ object HexHudWidgetRenderer {
         canvas.drawFilter = prevFilter
     }
 
-    private fun buildSteppedChamberPath(layout: HexLayoutMetrics, outPath: Path) {
+    private fun buildSteppedChamberPath(layout: HexLayoutMetrics, outPath: Path, outerCornerRadius: Float) {
         val pts = listOf(
             PointF(layout.frameLeft, layout.frameTop),
             PointF(layout.topStepLeftX, layout.frameTop),
@@ -390,7 +390,8 @@ object HexHudWidgetRenderer {
             PointF(layout.botStepLeftX, layout.leftWingBot),
             PointF(layout.frameLeft, layout.leftWingBot)
         )
-        val radii = floatArrayOf(28f, 26f, 26f, 26f, 26f, 26f, 26f, 28f)
+        val r = outerCornerRadius.coerceAtLeast(0f)
+        val radii = floatArrayOf(r, 26f, 26f, r, r, 26f, 26f, r)
         buildRoundedPolygonPath(pts, radii, outPath)
     }
 
@@ -440,7 +441,11 @@ object HexHudWidgetRenderer {
         animTimeSec: Float,
         includeAnimatedSky: Boolean
     ): Path {
-        buildSteppedChamberPath(layout, chamberPath)
+        val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = state.customization.widgetCornerRadiusDp,
+            logicalHeight = BASE_H
+        )
+        buildSteppedChamberPath(layout, chamberPath, outerCorner)
         val outerBounds = RectF(layout.frameLeft, layout.frameTop, layout.frameRight, layout.leftWingBot)
 
         val customBg = state.customization.backgroundTintArgb

@@ -2,13 +2,13 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
@@ -32,42 +33,63 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.AppUpdateCheckResult
 import com.example.data.WeatherServiceClient
 import com.example.model.AppThemeMode
 import com.example.model.CityOption
 import com.example.model.HudTelemetryState
+import com.example.model.WidgetCornerRadius
+import com.example.model.WidgetCustomizationConfig
 import com.example.model.WindSpeedUnit
 import com.example.ui.HudDashboardUiState
+import com.example.ui.components.GlassPillChip
+import com.example.ui.components.GlassPrimaryButton
+import com.example.ui.components.GlassProgressBar
+import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
 import com.example.ui.theme.LocalHudGlassTokens
 import java.util.Locale
+
+@Composable
+private fun glassSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = LocalHudGlassTokens.current.accentGreen,
+    checkedTrackColor = LocalHudGlassTokens.current.accentBlue.copy(alpha = 0.42f),
+    checkedBorderColor = LocalHudGlassTokens.current.accentGreen.copy(alpha = 0.70f),
+    uncheckedThumbColor = LocalHudGlassTokens.current.glassTextSecondary,
+    uncheckedTrackColor = if (LocalHudGlassTokens.current.isDark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color(0x180B192C)
+    },
+    uncheckedBorderColor = LocalHudGlassTokens.current.glassBorderHighlight.copy(alpha = 0.28f)
+)
 
 @Composable
 fun LocationManagementScreen(
@@ -118,15 +140,20 @@ fun LocationManagementScreen(
             onBack = onBack
         )
 
-        LiquidGlassSurfaceCard(accentColor = tokens.accentGreen) {
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen, strongTint = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                     Text("Khu vực hiện tại", style = MaterialTheme.typography.labelMedium, color = tokens.glassTextSecondary)
-                    Text(hudState.locationName, style = MaterialTheme.typography.headlineSmall, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
+                    Text(
+                        hudState.locationName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = tokens.glassTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(
                         String.format(Locale.US, "%.4f, %.4f", hudState.latitude, hudState.longitude) +
                             if (hudState.useGpsLocation) " • GPS Tự động" else " • Thủ công",
@@ -134,7 +161,7 @@ fun LocationManagementScreen(
                         color = tokens.glassTextSecondary
                     )
                 }
-                Button(
+                GlassPrimaryButton(
                     onClick = {
                         val hasFine = ContextCompat.checkSelfPermission(
                             context, Manifest.permission.ACCESS_FINE_LOCATION
@@ -154,8 +181,12 @@ fun LocationManagementScreen(
                             )
                         }
                     },
-                    modifier = Modifier.testTag("location_gps_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accentGreen)
+                    startColor = Color(0xFF1CC87E),
+                    endColor = Color(0xFF0FA968),
+                    contentColor = Color.White,
+                    borderColor = Color(0xFF6CF2B8).copy(alpha = 0.72f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("location_gps_button")
                 ) {
                     Icon(Icons.Default.MyLocation, contentDescription = "Định vị GPS", modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -165,8 +196,13 @@ fun LocationManagementScreen(
         }
 
         // Search box
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
-            Text("Tìm kiếm thành phố", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+            Text(
+                "Tìm kiếm thành phố",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = uiState.searchQuery,
@@ -174,13 +210,31 @@ fun LocationManagementScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("location_search_input"),
-                placeholder = { Text("Nhập tên tỉnh/thành phố...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = {
+                    Text("Nhập tên tỉnh/thành phố...", color = tokens.glassTextSecondary.copy(alpha = 0.8f))
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = tokens.glassTextSecondary)
+                },
                 trailingIcon = {
                     if (uiState.isSearching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = tokens.accentCyan
+                        )
                     }
                 },
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.85f),
+                    unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.65f),
+                    focusedBorderColor = tokens.accentCyan.copy(alpha = 0.75f),
+                    unfocusedBorderColor = Color.White.copy(alpha = if (tokens.isDark) 0.18f else 0.7f),
+                    focusedTextColor = tokens.glassTextPrimary,
+                    unfocusedTextColor = tokens.glassTextPrimary,
+                    cursorColor = tokens.accentCyan
+                ),
                 singleLine = true
             )
 
@@ -190,6 +244,7 @@ fun LocationManagementScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { onSelectCity(city) }
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -217,18 +272,26 @@ fun LocationManagementScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 WeatherServiceClient.presetVietnamCities.forEach { preset ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = hudState.locationName.equals(preset.name, ignoreCase = true),
                         onClick = { onSelectCity(preset) },
-                        label = { Text(preset.name) }
-                    )
+                        selectedAccent = tokens.accentCyan,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(preset.name)
+                    }
                 }
             }
         }
 
         // Saved Locations List
-        LiquidGlassSurfaceCard(accentColor = tokens.accentPurple) {
-            Text("Danh sách địa điểm đã lưu (${hudState.savedLocations.size})", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+            Text(
+                "Danh sách địa điểm đã lưu (${hudState.savedLocations.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(8.dp))
             if (hudState.savedLocations.isEmpty()) {
                 Text("Chưa có địa điểm nào được lưu thêm.", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
@@ -238,6 +301,7 @@ fun LocationManagementScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { onSelectCity(saved) }
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -297,6 +361,13 @@ fun SettingsScreen(
     onWindUnitChange: (WindSpeedUnit) -> Unit,
     onAutoRefreshIntervalChange: (Int) -> Unit,
     onToggleHonorLauncherGlass: (Boolean) -> Unit = {},
+    onUpdateCustomization: (WidgetCustomizationConfig) -> Unit = {},
+    onUpdateWidgetCornerRadius: (Int, Boolean) -> Unit = { dp, _ ->
+        onUpdateCustomization(hudState.customization.copy(widgetCornerRadiusDp = dp))
+    },
+    onResetWidgetCornerRadius: () -> Unit = {
+        onUpdateCustomization(hudState.customization.copy(widgetCornerRadiusDp = WidgetCornerRadius.DEFAULT_DP))
+    },
     onGithubUpdateRepoChange: (String) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
     onDownloadAndInstallUpdate: (String) -> Unit = {},
@@ -315,34 +386,52 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Cài đặt hệ thống", style = MaterialTheme.typography.titleLarge, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
+        Text(
+            "Cài đặt hệ thống",
+            style = MaterialTheme.typography.titleLarge,
+            color = tokens.glassTextPrimary,
+            fontWeight = FontWeight.Bold
+        )
 
         // Theme Mode
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Palette, contentDescription = null, tint = tokens.accentCyan)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Chủ đề giao diện Liquid Glass", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+                Text(
+                    "Chủ đề giao diện Liquid Glass",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AppThemeMode.entries.forEach { mode ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = hudState.themeMode == mode,
                         onClick = { onThemeModeChange(mode) },
-                        label = { Text(mode.displayName) },
+                        selectedAccent = tokens.accentIndigo,
+                        useSolidSelectedFill = true,
                         modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
-                    )
+                    ) {
+                        Text(mode.displayName)
+                    }
                 }
             }
         }
 
         // Units & Clock
-        LiquidGlassSurfaceCard(accentColor = tokens.accentGreen) {
-            Text("Đơn vị đo & Định dạng đồng hồ", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+            Text(
+                "Đơn vị đo & Định dạng đồng hồ",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -350,7 +439,11 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Đồng hồ 24 giờ", style = MaterialTheme.typography.bodyMedium, color = tokens.glassTextPrimary)
-                Switch(checked = hudState.use24Hour, onCheckedChange = onToggle24Hour)
+                Switch(
+                    checked = hudState.use24Hour,
+                    onCheckedChange = onToggle24Hour,
+                    colors = glassSwitchColors()
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -358,37 +451,51 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Đơn vị nhiệt độ °F (thay cho °C)", style = MaterialTheme.typography.bodyMedium, color = tokens.glassTextPrimary)
-                Switch(checked = hudState.useFahrenheit, onCheckedChange = onToggleFahrenheit)
+                Switch(
+                    checked = hudState.useFahrenheit,
+                    onCheckedChange = onToggleFahrenheit,
+                    colors = glassSwitchColors()
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text("Đơn vị tốc độ gió", style = MaterialTheme.typography.labelMedium, color = tokens.glassTextSecondary)
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WindSpeedUnit.entries.forEach { unit ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = hudState.windSpeedUnit == unit,
                         onClick = { onWindUnitChange(unit) },
-                        label = { Text(unit.label) }
-                    )
+                        selectedAccent = tokens.accentCyan
+                    ) {
+                        Text(unit.label)
+                    }
                 }
             }
         }
 
-        // Background Sync & Exact Alarm
-        LiquidGlassSurfaceCard(accentColor = tokens.accentPurple) {
-            Text("Đồng bộ chạy nền (WorkManager)", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
-            Spacer(modifier = Modifier.height(8.dp))
+        // Background Sync
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+            Text(
+                "Đồng bộ chạy nền (WorkManager)",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val options = listOf(0 to "Thủ công", 15 to "15 phút", 30 to "30 phút", 60 to "60 phút")
                 options.forEach { (mins, label) ->
-                    FilterChip(
+                    GlassPillChip(
                         selected = hudState.autoRefreshIntervalMinutes == mins,
                         onClick = { onAutoRefreshIntervalChange(mins) },
-                        label = { Text(label) }
-                    )
+                        selectedAccent = tokens.accentIndigo,
+                        useSolidSelectedFill = true
+                    ) {
+                        Text(label)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -400,7 +507,7 @@ fun SettingsScreen(
         }
 
         // Honor Launcher Glass Mode (experimental)
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -408,13 +515,14 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_title),
+                        text = stringResource(R.string.honor_glass_title),
                         style = MaterialTheme.typography.titleMedium,
-                        color = tokens.glassTextPrimary
+                        color = tokens.glassTextPrimary,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_desc),
+                        text = stringResource(R.string.honor_glass_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.glassTextSecondary
                     )
@@ -422,16 +530,17 @@ fun SettingsScreen(
                 Switch(
                     checked = honorLauncherGlass,
                     onCheckedChange = onToggleHonorLauncherGlass,
+                    colors = glassSwitchColors(),
                     modifier = Modifier.testTag("honor_launcher_glass_switch")
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = androidx.compose.ui.res.stringResource(
+                text = stringResource(
                     if (isHonorDevice) {
-                        com.example.R.string.honor_glass_device_supported
+                        R.string.honor_glass_device_supported
                     } else {
-                        com.example.R.string.honor_glass_device_unsupported
+                        R.string.honor_glass_device_unsupported
                     }
                 ),
                 style = MaterialTheme.typography.labelSmall,
@@ -439,21 +548,43 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = androidx.compose.ui.res.stringResource(com.example.R.string.honor_glass_note),
+                text = stringResource(R.string.honor_glass_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )
         }
 
+        // KÍCH THƯỚC & GÓC (0 dp - 48 dp, continuous Slider, - / + 1 dp, Đặt lại)
+        val savedCornerDp = WidgetCornerRadius.clampDp(hudState.customization.widgetCornerRadiusDp)
+        var settingsPreviewCornerDp by remember(savedCornerDp) {
+            mutableIntStateOf(savedCornerDp)
+        }
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+            WidgetCornerRadiusControl(
+                cornerRadiusDp = settingsPreviewCornerDp,
+                onCornerRadiusPreview = { dp -> settingsPreviewCornerDp = dp },
+                onCornerRadiusCommit = { dp, immediate ->
+                    settingsPreviewCornerDp = dp
+                    onUpdateWidgetCornerRadius(dp, immediate)
+                },
+                onReset = {
+                    settingsPreviewCornerDp = WidgetCornerRadius.DEFAULT_DP
+                    onResetWidgetCornerRadius()
+                },
+                testTagPrefix = "settings_corner_radius"
+            )
+        }
+
         // App Update via GitHub Releases
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = tokens.accentCyan)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     "Cập nhật ứng dụng (GitHub Releases)",
                     style = MaterialTheme.typography.titleMedium,
-                    color = tokens.glassTextPrimary
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -463,19 +594,22 @@ fun SettingsScreen(
                 color = tokens.glassTextSecondary
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Button(
+            GlassPrimaryButton(
                 onClick = onCheckAppUpdate,
                 enabled = !isCheckingAppUpdate,
+                startColor = Color(0xFF1CC87E),
+                endColor = Color(0xFF0FA968),
+                contentColor = Color.White,
+                borderColor = Color(0xFF6CF2B8).copy(alpha = 0.72f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("check_app_update_button"),
-                colors = ButtonDefaults.buttonColors(containerColor = tokens.accentGreen)
+                    .testTag("check_app_update_button")
             ) {
                 if (isCheckingAppUpdate) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
+                        strokeWidth = 2.dp,
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Đang kiểm tra bản mới...")
@@ -515,9 +649,11 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     if (isDownloadingAppUpdate) {
-                        LinearProgressIndicator(
-                            progress = { (appUpdateDownloadProgress.coerceIn(0, 100) / 100f) },
-                            modifier = Modifier.fillMaxWidth()
+                        GlassProgressBar(
+                            progress = appUpdateDownloadProgress.coerceIn(0, 100) / 100f,
+                            startColor = tokens.accentBlue,
+                            endColor = tokens.accentCyan,
+                            height = 7.dp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -526,13 +662,15 @@ fun SettingsScreen(
                             color = tokens.accentCyan
                         )
                     } else if (hasDownloadedUpdateApk) {
-                        Button(
+                        GlassPrimaryButton(
                             onClick = onInstallDownloadedApk,
+                            startColor = Color(0xFF1CC87E),
+                            endColor = Color(0xFF0FA968),
+                            contentColor = Color.White,
+                            borderColor = Color(0xFF6CF2B8).copy(alpha = 0.72f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("install_downloaded_apk_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentGreen)
+                                .testTag("install_downloaded_apk_button")
                         ) {
                             Icon(
                                 Icons.Default.InstallMobile,
@@ -543,13 +681,11 @@ fun SettingsScreen(
                             Text("Cài đặt bản APK đã tải")
                         }
                     } else if (!appUpdateResult.apkDownloadUrl.isNullOrBlank()) {
-                        Button(
+                        GlassPrimaryButton(
                             onClick = { onDownloadAndInstallUpdate(appUpdateResult.apkDownloadUrl) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("download_install_app_update_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentCyan)
+                                .testTag("download_install_app_update_button")
                         ) {
                             Icon(
                                 Icons.Default.Download,
@@ -559,12 +695,11 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Tải & Cài đặt ngay")
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
+                        Spacer(modifier = Modifier.height(8.dp))
+                        GlassSecondaryButton(
                             onClick = { onOpenUpdateDownload(appUpdateResult.downloadUrl) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
                                 .testTag("download_app_update_button")
                         ) {
                             Icon(
@@ -576,13 +711,11 @@ fun SettingsScreen(
                             Text("Mở trình duyệt tải thủ công")
                         }
                     } else {
-                        Button(
+                        GlassPrimaryButton(
                             onClick = { onOpenUpdateDownload(appUpdateResult.downloadUrl) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("download_app_update_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentCyan)
+                                .testTag("download_app_update_button")
                         ) {
                             Icon(
                                 Icons.Default.OpenInBrowser,
@@ -608,31 +741,25 @@ fun SettingsScreen(
 
         // Navigation shortcuts
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
+            GlassSecondaryButton(
                 onClick = onOpenLocations,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f)
             ) {
                 Text("Địa điểm (${hudState.savedLocations.size})")
             }
-            OutlinedButton(
+            GlassSecondaryButton(
                 onClick = onOpenCustomizer,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+                modifier = Modifier.weight(1f)
             ) {
                 Text("Tùy chỉnh Widget")
             }
         }
 
-        Button(
+        GlassPrimaryButton(
             onClick = onOpenAbout,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("settings_open_about"),
-            colors = ButtonDefaults.buttonColors(containerColor = tokens.accentCyan)
+                .testTag("settings_open_about")
         ) {
             Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -660,27 +787,42 @@ fun AboutScreen(
             onBack = onBack
         )
 
-        LiquidGlassSurfaceCard(accentColor = tokens.accentCyan) {
-            Text("Phiên bản 2.0 • Build Production", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+            Text(
+                "Phiên bản 2.0 • Build Production",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                "Hệ sinh thái widget & giám sát hệ thống hợp nhất: Dự báo thời tiết MET Norway & Open-Meteo, Đồng hồ lật 3D HTC & Liquid Glass, Âm lịch Việt Nam, Giám sát Pin / Nhiệt độ / RAM / Bộ nhớ thực tế.",
+                "Hệ sinh thái widget & giám sát hệ thống hợp nhất: Dự báo thời tiết đa nguồn (WeatherAPI.com, MET Norway, Open-Meteo), Đồng hồ lật 3D HTC & Liquid Glass, Âm lịch Việt Nam, Giám sát Pin / Nhiệt độ / RAM / Bộ nhớ thực tế.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.glassTextSecondary
             )
         }
 
-        LiquidGlassSurfaceCard(accentColor = tokens.accentGreen) {
-            Text("Nguồn dữ liệu & API sử dụng", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+            Text(
+                "Nguồn dữ liệu & API sử dụng",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(6.dp))
-            Text("1. MET Norway Locationforecast 2.0 (api.met.no) — Nguồn dự báo chính", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
-            Text("2. Open-Meteo best_match (api.open-meteo.com) — Nguồn dự phòng trực tuyến duy nhất (chỉ gọi khi MET Norway lỗi hoặc không hợp lệ)", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
-            Text("3. Cache cùng tọa độ & Thời tiết hệ thống Honor/Huawei (ngoại tuyến) — Dự phòng cuối cùng khi mất mạng hoặc hai API đều lỗi", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+            Text("1. WeatherAPI.com — Nguồn dự báo chính (PRIMARY)", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+            Text("2. MET Norway Locationforecast 2.0 (api.met.no) — Nguồn dự phòng thứ nhất (SECONDARY)", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
+            Text("3. Open-Meteo (api.open-meteo.com) — Nguồn dự phòng thứ hai (TERTIARY)", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
             Text("4. BigDataCloud Reverse Geocoding & OSM Nominatim — Chuyển tọa độ sang địa danh tiếng Việt & tìm kiếm thủ công", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
         }
 
-        LiquidGlassSurfaceCard(accentColor = tokens.accentPurple) {
-            Text("Minh bạch quyền Android", style = MaterialTheme.typography.titleMedium, color = tokens.glassTextPrimary)
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+            Text(
+                "Minh bạch quyền Android",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.glassTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text("• INTERNET & ACCESS_NETWORK_STATE: Tải dữ liệu thời tiết & tìm kiếm địa điểm.", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
             Text("• ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION & ACCESS_BACKGROUND_LOCATION: Định vị qua Android LocationManager (GPS/Network/Passive) khi được cho phép.", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
