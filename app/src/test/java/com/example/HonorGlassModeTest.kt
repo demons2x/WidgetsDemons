@@ -272,15 +272,19 @@ class HonorGlassModeTest {
     }
 
     @Test
-    fun `Honor applyRootCornerBackground overrides hardcoded 24dp XML default on partial RemoteViews`() {
+    fun `Honor raw _hg XML defaults to 0dp and partial RemoteViews override to configured radius`() {
         val parent = FrameLayout(context)
         val density = context.resources.displayMetrics.density
 
-        // Inflate raw _hg XML (starts at hardcoded 24dp)
+        // Inflate raw _hg XML (defaults to 0dp square so launcher never locks at a hardcoded 24dp)
         val initial = RemoteViews(context.packageName, R.layout.widget_system_hud_hg)
         val root = initial.apply(context, parent)
         val initialGd = root.background as android.graphics.drawable.GradientDrawable
-        assertEquals(24f * density, initialGd.cornerRadius, 0.5f)
+        assertEquals(0f, initialGd.cornerRadius, 0.5f)
+        initialGd.setBounds(0, 0, 400, 200)
+        val outline = android.graphics.Outline()
+        initialGd.getOutline(outline)
+        assertEquals(0f, outline.radius, 0.5f)
 
         // Apply partial RemoteViews carrying only applyRootCornerBackground(48)
         val partial48 = RemoteViews(context.packageName, R.layout.widget_system_hud_hg).apply {
@@ -288,6 +292,13 @@ class HonorGlassModeTest {
         }
         partial48.reapply(context, root)
         assertEquals(48f * density, (root.background as android.graphics.drawable.GradientDrawable).cornerRadius, 0.5f)
+
+        // Partial override to 24dp
+        val partial24 = RemoteViews(context.packageName, R.layout.widget_system_hud_hg).apply {
+            HonorGlassMode.applyRootCornerBackground(this, 24)
+        }
+        partial24.reapply(context, root)
+        assertEquals(24f * density, (root.background as android.graphics.drawable.GradientDrawable).cornerRadius, 0.5f)
 
         // Partial override back to 0dp
         val partial0 = RemoteViews(context.packageName, R.layout.widget_system_hud_hg).apply {

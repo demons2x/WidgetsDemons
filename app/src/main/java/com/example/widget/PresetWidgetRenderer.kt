@@ -338,31 +338,43 @@ object PresetWidgetRenderer {
             logicalHeight = LOGICAL_H,
             maxRadius = minOf(bounds.width(), bounds.height()) * 0.48f
         )
-        val outerPath = Path().apply {
-            addRoundRect(bounds, cornerR, cornerR, Path.Direction.CW)
+        val outerGlassSuppressed = HonorGlassMode.isOuterGlassSuppressed()
+        val isSquare = cornerR <= 0.5f
+        val outerPath = if (!outerGlassSuppressed || !isSquare) {
+            Path().apply {
+                addRoundRect(bounds, cornerR, cornerR, Path.Direction.CW)
+            }
+        } else {
+            null
         }
 
-        val customBg = state.customization.backgroundTintArgb
-        val isCustomTint = customBg != 0xFF0A1220.toInt()
-        val topTint = if (isCustomTint) customBg else Color.rgb(255, 255, 255)
-        val botTint = if (isCustomTint) HudTelemetryMetrics.lerpRgb(customBg, Color.BLACK, 0.28f) else Color.rgb(242, 246, 252)
+        if (!outerGlassSuppressed && outerPath != null) {
+            val customBg = state.customization.backgroundTintArgb
+            val isCustomTint = customBg != 0xFF0A1220.toInt()
+            val topTint = if (isCustomTint) customBg else Color.rgb(255, 255, 255)
+            val botTint = if (isCustomTint) HudTelemetryMetrics.lerpRgb(customBg, Color.BLACK, 0.28f) else Color.rgb(242, 246, 252)
 
-        LiquidGlassEffects.drawLiquidGlassChamber(
-            canvas = canvas,
-            path = outerPath,
-            bounds = bounds,
-            baseTopColor = topTint,
-            baseBottomColor = botTint,
-            accentColor = state.customization.accentColorArgb,
-            opacity = state.panelOpacity,
-            animTimeSec = animTimeSec,
-            cornerBevelWidth = 1.4f,
-            isOuterShell = true
-        )
+            LiquidGlassEffects.drawLiquidGlassChamber(
+                canvas = canvas,
+                path = outerPath,
+                bounds = bounds,
+                baseTopColor = topTint,
+                baseBottomColor = botTint,
+                accentColor = state.customization.accentColorArgb,
+                opacity = state.panelOpacity,
+                animTimeSec = animTimeSec,
+                cornerBevelWidth = 1.4f,
+                isOuterShell = true
+            )
+        }
 
         val includeWeatherEffects = state.customization.enableWidgetWeatherAnimation
         canvas.save()
-        canvas.clipPath(outerPath)
+        if (isSquare || outerPath == null) {
+            canvas.clipRect(bounds)
+        } else {
+            canvas.clipPath(outerPath)
+        }
         WeatherAnimationEngine.drawAtmosphereBackdrop(
             canvas = canvas,
             bounds = bounds,

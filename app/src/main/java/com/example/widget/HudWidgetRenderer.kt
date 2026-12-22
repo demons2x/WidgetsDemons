@@ -77,6 +77,7 @@ object HudWidgetRenderer {
     private val pFlipBot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pFlipText = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dynamicOuterBounds = RectF()
+    private val outerShellPath = Path()
     private val dynamicWeatherBounds = RectF()
     private val weatherChamberPath = Path()
 
@@ -450,15 +451,27 @@ object HudWidgetRenderer {
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
 
-        val outerPath = drawOuterFrame(
+        val outerCornerRadius = drawOuterFrame(
             canvas = canvas,
             layout = layout,
             state = state,
-            animTimeSec = 0f,
-            includeAnimatedSky = false
+            animTimeSec = 0f
         )
         canvas.save()
-        canvas.clipPath(outerPath)
+        if (outerCornerRadius <= 0.5f) {
+            canvas.clipRect(dynamicOuterBounds)
+        } else {
+            canvas.clipPath(outerShellPath)
+        }
+        WeatherAnimationEngine.drawAtmosphereBackdrop(
+            canvas = canvas,
+            bounds = dynamicOuterBounds,
+            effect = state.weatherEffect,
+            isDay = state.isDay,
+            animTimeSec = 0f,
+            drawStaticPart = true,
+            drawAnimatedPart = false
+        )
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
         if (state.customization.showWeatherSection) {
             drawWeatherSection(
@@ -483,18 +496,16 @@ object HudWidgetRenderer {
         canvas: Canvas,
         layout: LayoutMetrics,
         state: HudTelemetryState,
-        animTimeSec: Float,
-        includeAnimatedSky: Boolean = true
-    ): Path {
-        val outerBounds = RectF(layout.frameLeft, layout.frameTop, layout.frameRight, layout.frameBottom)
+        animTimeSec: Float
+    ): Float {
+        dynamicOuterBounds.set(layout.frameLeft, layout.frameTop, layout.frameRight, layout.frameBottom)
         val cornerRadius = com.example.model.WidgetCornerRadius.toLogicalRadius(
             cornerRadiusDp = state.customization.widgetCornerRadiusDp,
             logicalHeight = BASE_H,
-            maxRadius = minOf(outerBounds.width(), outerBounds.height()) * 0.48f
+            maxRadius = minOf(dynamicOuterBounds.width(), dynamicOuterBounds.height()) * 0.48f
         )
-        val outerPath = Path().apply {
-            addRoundRect(outerBounds, cornerRadius, cornerRadius, Path.Direction.CW)
-        }
+        outerShellPath.reset()
+        outerShellPath.addRoundRect(dynamicOuterBounds, cornerRadius, cornerRadius, Path.Direction.CW)
 
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()
@@ -507,8 +518,8 @@ object HudWidgetRenderer {
         // Crystal-clear 3D Liquid Glass outer chamber with thin delicate bevel border
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
-            path = outerPath,
-            bounds = outerBounds,
+            path = outerShellPath,
+            bounds = dynamicOuterBounds,
             baseTopColor = topShell,
             baseBottomColor = botShell,
             accentColor = state.customization.accentColorArgb,
@@ -518,20 +529,7 @@ object HudWidgetRenderer {
             isOuterShell = true
         )
 
-        canvas.save()
-        canvas.clipPath(outerPath)
-        WeatherAnimationEngine.drawAtmosphereBackdrop(
-            canvas = canvas,
-            bounds = outerBounds,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            animTimeSec = animTimeSec,
-            drawStaticPart = true,
-            drawAnimatedPart = includeAnimatedSky
-        )
-        canvas.restore()
-
-        return outerPath
+        return cornerRadius
     }
 
     private fun drawFlipClock(

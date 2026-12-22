@@ -308,7 +308,11 @@ object SCurveHudWidgetRenderer {
             isOuterShell = true
         )
         canvas.save()
-        canvas.clipPath(topShellPath)
+        if (topCorner <= 0.5f) {
+            canvas.clipRect(layout.topBounds)
+        } else {
+            canvas.clipPath(topShellPath)
+        }
         WeatherAnimationEngine.drawAtmosphereBackdrop(
             canvas = canvas,
             bounds = layout.topBounds,
@@ -318,6 +322,14 @@ object SCurveHudWidgetRenderer {
             drawStaticPart = true,
             drawAnimatedPart = false
         )
+        // 3. Left S-Curve Clock Chamber + Clock, Dates, Location Pill
+        drawLeftSCurveClockChamber(canvas, layout, state, fonts, animTimeSec, clockFlipProgress)
+
+        // 4. Top-Right Control Header Pill + Right Weather Card with 3D Glass Orb
+        drawTopRightHeaderBar(canvas, layout, state, fonts, animTimeSec)
+        if (state.customization.showWeatherSection) {
+            drawRightWeatherCard(canvas, layout, state, fonts, animTimeSec, includeWeatherLayer, includeWeatherEffects)
+        }
         canvas.restore()
 
         // 2. Bottom dock outer glass chamber + atmosphere tint
@@ -341,7 +353,11 @@ object SCurveHudWidgetRenderer {
             isOuterShell = true
         )
         canvas.save()
-        canvas.clipPath(dockPath)
+        if (dockCorner <= 0.5f) {
+            canvas.clipRect(layout.dockBounds)
+        } else {
+            canvas.clipPath(dockPath)
+        }
         WeatherAnimationEngine.drawAtmosphereBackdrop(
             canvas = canvas,
             bounds = layout.dockBounds,
@@ -353,18 +369,6 @@ object SCurveHudWidgetRenderer {
         )
         // 5. Bottom Dock: 4 Circular-Ring Capsule Pills + Labels + Mandatory Secondary Specs
         drawBottomDockPills(canvas, layout, state, fonts, animTimeSec)
-        canvas.restore()
-
-        canvas.save()
-        canvas.clipPath(topShellPath)
-        // 3. Left S-Curve Clock Chamber + Clock, Dates, Location Pill
-        drawLeftSCurveClockChamber(canvas, layout, state, fonts, animTimeSec, clockFlipProgress)
-
-        // 4. Top-Right Control Header Pill + Right Weather Card with 3D Glass Orb
-        drawTopRightHeaderBar(canvas, layout, state, fonts, animTimeSec)
-        if (state.customization.showWeatherSection) {
-            drawRightWeatherCard(canvas, layout, state, fonts, animTimeSec, includeWeatherLayer, includeWeatherEffects)
-        }
         canvas.restore()
 
         canvas.restore()

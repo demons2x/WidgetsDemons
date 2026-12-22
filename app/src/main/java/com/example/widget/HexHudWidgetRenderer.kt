@@ -352,12 +352,21 @@ object HexHudWidgetRenderer {
             canvas = canvas,
             layout = layout,
             state = state,
-            animTimeSec = 0f,
-            includeAnimatedSky = false
+            animTimeSec = 0f
         )
 
         canvas.save()
         canvas.clipPath(chamberOutline)
+        outerClipBounds.set(layout.frameLeft, layout.frameTop, layout.frameRight, layout.leftWingBot)
+        WeatherAnimationEngine.drawAtmosphereBackdrop(
+            canvas = canvas,
+            bounds = outerClipBounds,
+            effect = state.weatherEffect,
+            isDay = state.isDay,
+            animTimeSec = 0f,
+            drawStaticPart = true,
+            drawAnimatedPart = false
+        )
         // 2. Flip Clock (or configured ClockStyle)
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
 
@@ -446,15 +455,14 @@ object HexHudWidgetRenderer {
         canvas: Canvas,
         layout: HexLayoutMetrics,
         state: HudTelemetryState,
-        animTimeSec: Float,
-        includeAnimatedSky: Boolean
+        animTimeSec: Float
     ): Path {
         val outerCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
             cornerRadiusDp = state.customization.widgetCornerRadiusDp,
             logicalHeight = BASE_H
         )
         buildSteppedChamberPath(layout, chamberPath, outerCorner)
-        val outerBounds = RectF(layout.frameLeft, layout.frameTop, layout.frameRight, layout.leftWingBot)
+        outerClipBounds.set(layout.frameLeft, layout.frameTop, layout.frameRight, layout.leftWingBot)
 
         val customBg = state.customization.backgroundTintArgb
         val isCustomBg = customBg != 0xFF0A1220.toInt()
@@ -468,7 +476,7 @@ object HexHudWidgetRenderer {
         LiquidGlassEffects.drawLiquidGlassChamber(
             canvas = canvas,
             path = chamberPath,
-            bounds = outerBounds,
+            bounds = outerClipBounds,
             baseTopColor = topShell,
             baseBottomColor = botShell,
             accentColor = state.customization.accentColorArgb,
@@ -477,19 +485,6 @@ object HexHudWidgetRenderer {
             cornerBevelWidth = 1.4f,
             isOuterShell = true
         )
-
-        canvas.save()
-        canvas.clipPath(chamberPath)
-        WeatherAnimationEngine.drawAtmosphereBackdrop(
-            canvas = canvas,
-            bounds = outerBounds,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            animTimeSec = animTimeSec,
-            drawStaticPart = true,
-            drawAnimatedPart = includeAnimatedSky
-        )
-        canvas.restore()
 
         return chamberPath
     }
