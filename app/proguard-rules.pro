@@ -59,3 +59,12 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Room & WorkManager reflection-instantiated classes (fix release launch crash).
+# room-runtime-2.6.1 omits <init>(), and work-runtime-2.10.0 uses -keepnames
+# which lets R8 remove ConstraintTrackingWorker and unused InputMergers.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.ListenableWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger { <init>(); }
