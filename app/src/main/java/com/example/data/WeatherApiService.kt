@@ -212,11 +212,16 @@ object WeatherServiceClient {
     @Volatile
     private var cacheDirRef: File? = null
 
+    @Synchronized
     fun initCache(context: Context) {
         if (cacheDirRef == null) {
             cacheDirRef = File(context.applicationContext.cacheDir, "met_http_cache")
         }
     }
+
+    internal fun isCacheInitialized(): Boolean = cacheDirRef != null
+
+    internal fun cacheDirPathForTests(): String? = cacheDirRef?.absolutePath
 
     private val moshi: Moshi by lazy {
         Moshi.Builder()

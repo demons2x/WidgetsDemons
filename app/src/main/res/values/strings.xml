@@ -51,4 +51,17 @@
     <string name="widget_corner_radius_min">0 dp</string>
     <string name="widget_corner_radius_mid">24 dp (mặc định)</string>
     <string name="widget_corner_radius_max">48 dp</string>
+    <string name="weather_api_key_title">Khóa WeatherAPI.com (tùy chọn)</string>
+    <string name="weather_api_key_desc">Lưu riêng tư, mã hóa trên máy và loại trừ khỏi sao lưu. Khi chưa có khóa hoặc khóa không hợp lệ, ứng dụng vẫn hoạt động với MET Norway và Open-Meteo.</string>
+    <string name="weather_api_key_input_label">Nhập khóa API WeatherAPI.com</string>
+    <string name="weather_api_key_save">Lưu</string>
+    <string name="weather_api_key_test">Kiểm tra khóa</string>
+    <string name="weather_api_key_testing">Đang kiểm tra...</string>
+    <string name="weather_api_key_clear">Xóa</string>
+    <string name="weather_api_key_status_none">Chưa nhập khóa — đang dùng MET Norway &amp; Open-Meteo.</string>
+    <string name="weather_api_key_status_untested">Đã lưu khóa (%1$s) — chưa kiểm tra.</string>
+    <string name="weather_api_key_status_valid">Khóa hợp lệ (%1$s) — đang bật WeatherAPI.com (ưu tiên sau MET Norway).</string>
+    <string name="weather_api_key_status_invalid">Khóa không hợp lệ hoặc bị từ chối — đang dùng MET Norway &amp; Open-Meteo.</string>
+    <string name="weather_api_key_status_error">Chưa kiểm tra được khóa (%1$s) — vẫn giữ dự phòng MET Norway &amp; Open-Meteo.</string>
+    <string name="cd_weather_api_key_toggle_visibility">Ẩn hoặc hiện khóa API</string>
 </resources>

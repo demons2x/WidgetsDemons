@@ -21,6 +21,7 @@ import com.example.data.WeatherServiceClient
 import com.example.model.AppThemeMode
 import com.example.model.CityOption
 import com.example.model.HudTelemetryState
+import com.example.model.WeatherDataSource
 import com.example.model.WeatherEffectType
 import com.example.model.WidgetCornerRadius
 import com.example.model.WidgetCustomizationConfig
@@ -30,6 +31,11 @@ import com.example.system.SystemMonitorEngine
 import com.example.util.DeviceAppLauncher
 import com.example.util.VietnameseLunarCalendar
 import com.example.weather.HtcWeatherAssets
+import com.example.weather.WeatherApiComClient
+import com.example.weather.WeatherApiKeyStatus
+import com.example.weather.WeatherApiKeyStore
+import com.example.weather.WeatherApiKeyTestResult
+import com.example.weather.WeatherFusionEngine
 import com.example.widget.HonorGlassMode
 import com.example.widget.SystemHudWidgetProvider
 import com.example.widget.WidgetCoordinator
@@ -69,7 +75,11 @@ data class HudDashboardUiState(
     val appUpdateDownloadProgress: Int = 0,
     val downloadedUpdateApkPath: String? = null,
     val honorLauncherGlass: Boolean = false,
-    val isHonorDevice: Boolean = false
+    val isHonorDevice: Boolean = false,
+    val weatherApiKeyStatus: WeatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
+    val weatherApiKeyMasked: String = "",
+    val weatherApiKeyStatusMessage: String? = null,
+    val isTestingWeatherApiKey: Boolean = false
 )
 
 class HudViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,7 +125,10 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = HudDashboardUiState(
             hudState = initialClockState,
             honorLauncherGlass = HonorGlassMode.isEnabled(application),
-            isHonorDevice = HonorGlassMode.isHonorDeviceNow()
+            isHonorDevice = HonorGlassMode.isHonorDeviceNow(),
+            weatherApiKeyStatus = WeatherApiKeyStore.getStatus(application),
+            weatherApiKeyMasked = WeatherApiKeyStore.getMaskedPreview(application),
+            weatherApiKeyStatusMessage = WeatherApiKeyStore.getStatusMessage(application)
         )
 
         observeSettings()
@@ -123,7 +136,6 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
         SystemMonitorEngine.getInstance(application).start()
         viewModelScope.launch {
             val initResult = withContext(Dispatchers.IO) {
-                WeatherServiceClient.initCache(application)
                 HtcWeatherAssets.ensureLoaded(application)
                 val manager = AppWidgetManager.getInstance(application)
                 val pinSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -997,6 +1009,121 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                 downloadedUpdateApkPath = null,
                 appUpdateDownloadProgress = 0
             )
+        }
+    }
+
+    fun saveWeatherApiKey(rawKey: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                WeatherApiKeyStore.saveApiKey(app, rawKey)
+            }
+            if (saved) {
+                WeatherFusionEngine.clearProviderBackoff(WeatherDataSource.WEATHER_API_PRIMARY)
+                WeatherFusionEngine.invalidateCoordinateCache()
+                _uiState.update {
+                    it.copy(
+                        weatherApiKeyStatus = WeatherApiKeyStore.getStatus(app),
+                        weatherApiKeyMasked = WeatherApiKeyStore.getMaskedPreview(app),
+                        weatherApiKeyStatusMessage = null
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        weatherApiKeyStatus = if (WeatherApiKeyStore.getApiKey(app).isBlank()) {
+                            WeatherApiKeyStatus.NOT_CONFIGURED
+                        } else {
+                            WeatherApiKeyStore.getStatus(app)
+                        },
+                        weatherApiKeyStatusMessage = "Khóa rỗng hoặc không hợp lệ."
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearWeatherApiKey() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                WeatherApiKeyStore.clearApiKey(app)
+            }
+            WeatherFusionEngine.clearProviderBackoff(WeatherDataSource.WEATHER_API_PRIMARY)
+            WeatherFusionEngine.invalidateCoordinateCache()
+            _uiState.update {
+                it.copy(
+                    weatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
+                    weatherApiKeyMasked = "",
+                    weatherApiKeyStatusMessage = null,
+                    isTestingWeatherApiKey = false
+                )
+            }
+        }
+    }
+
+    fun testWeatherApiKey(draftKey: String) {
+        if (_uiState.value.isTestingWeatherApiKey) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val storedKey = withContext(Dispatchers.IO) { WeatherApiKeyStore.getApiKey(app) }
+            val trimmedDraft = draftKey.trim()
+            val candidate = if (trimmedDraft.isNotEmpty()) trimmedDraft else storedKey
+            val testingStoredKey = trimmedDraft.isEmpty() || trimmedDraft == storedKey
+            if (candidate.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        weatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
+                        weatherApiKeyStatusMessage = "Chưa có khóa để kiểm tra."
+                    )
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(isTestingWeatherApiKey = true) }
+            val hud = _uiState.value.hudState
+            val lat = hud.latitude.takeIf { it.isFinite() && it != 0.0 } ?: 21.0285
+            val lon = hud.longitude.takeIf { it.isFinite() && it != 0.0 } ?: 105.8542
+            val result = withContext(Dispatchers.IO) {
+                WeatherApiComClient.testApiKey(candidate, latitude = lat, longitude = lon)
+            }
+            val (nextStatus, nextMsg) = when (result) {
+                WeatherApiKeyTestResult.Valid -> {
+                    if (testingStoredKey) {
+                        WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.VALID, null, context = app)
+                        WeatherFusionEngine.clearProviderBackoff(WeatherDataSource.WEATHER_API_PRIMARY)
+                        WeatherFusionEngine.invalidateCoordinateCache()
+                    }
+                    WeatherApiKeyStatus.VALID to null
+                }
+                is WeatherApiKeyTestResult.Invalid -> {
+                    val safeReason = WeatherApiKeyStore.sanitizeMessage(result.reason, candidate)
+                        .ifBlank { "HTTP ${result.httpCode ?: 401}" }
+                    if (testingStoredKey) {
+                        WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.INVALID, safeReason, context = app)
+                    }
+                    WeatherApiKeyStatus.INVALID to safeReason
+                }
+                is WeatherApiKeyTestResult.NetworkError -> {
+                    val safeReason = WeatherApiKeyStore.sanitizeMessage(result.reason, candidate)
+                        .ifBlank { "Lỗi kết nối" }
+                    if (testingStoredKey) {
+                        WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.ERROR, safeReason, context = app)
+                    }
+                    WeatherApiKeyStatus.ERROR to safeReason
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isTestingWeatherApiKey = false,
+                    weatherApiKeyStatus = nextStatus,
+                    weatherApiKeyMasked = if (testingStoredKey) {
+                        WeatherApiKeyStore.getMaskedPreview(app)
+                    } else {
+                        WeatherApiKeyStore.maskKey(candidate)
+                    },
+                    weatherApiKeyStatusMessage = nextMsg
+                )
+            }
         }
     }
 

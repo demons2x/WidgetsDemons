@@ -122,11 +122,16 @@ object OpenMeteoWeatherClient {
     @Volatile
     private var cacheDirRef: File? = null
 
+    @Synchronized
     fun initCache(context: Context) {
         if (cacheDirRef == null) {
             cacheDirRef = File(context.applicationContext.cacheDir, "open_meteo_http_cache")
         }
     }
+
+    internal fun isCacheInitialized(): Boolean = cacheDirRef != null
+
+    internal fun cacheDirPathForTests(): String? = cacheDirRef?.absolutePath
 
     val moshi: Moshi by lazy {
         Moshi.Builder()

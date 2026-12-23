@@ -1,7 +1,6 @@
 package com.example.weather
 
 import android.content.Context
-import com.example.BuildConfig
 import com.example.model.DailyForecastPoint
 import com.example.model.FullWeatherBundle
 import com.example.model.HourlyForecastPoint
@@ -145,6 +144,12 @@ class WeatherApiFetchException(
     message: String
 ) : IllegalStateException(message)
 
+sealed class WeatherApiKeyTestResult {
+    data object Valid : WeatherApiKeyTestResult()
+    data class Invalid(val httpCode: Int? = null, val reason: String) : WeatherApiKeyTestResult()
+    data class NetworkError(val reason: String) : WeatherApiKeyTestResult()
+}
+
 interface WeatherApiComForecastApi {
     @GET("v1/forecast.json")
     suspend fun getForecast(
@@ -176,11 +181,16 @@ object WeatherApiComClient {
     @Volatile
     private var cacheDirRef: File? = null
 
+    @Synchronized
     fun initCache(context: Context) {
         if (cacheDirRef == null) {
             cacheDirRef = File(context.applicationContext.cacheDir, "weather_api_http_cache")
         }
     }
+
+    internal fun isCacheInitialized(): Boolean = cacheDirRef != null
+
+    internal fun cacheDirPathForTests(): String? = cacheDirRef?.absolutePath
 
     private val moshi: Moshi by lazy {
         Moshi.Builder()
@@ -207,24 +217,74 @@ object WeatherApiComClient {
             .create(WeatherApiComForecastApi::class.java)
     }
 
-    fun isKeyConfigured(rawKey: String = BuildConfig.WEATHER_API_KEY): Boolean {
+    fun isKeyConfigured(rawKey: String = WeatherApiKeyStore.getCachedKey()): Boolean {
         val trimmed = rawKey.trim()
         return trimmed.isNotEmpty() && trimmed.uppercase(Locale.US) !in PLACEHOLDER_KEYS
+    }
+
+    suspend fun testApiKey(
+        rawKey: String,
+        latitude: Double = 21.0285,
+        longitude: Double = 105.8542,
+        fetcher: suspend (key: String, queryCoords: String) -> WeatherApiForecastResponse = { key, coords ->
+            api.getForecast(
+                apiKey = key,
+                queryCoords = coords,
+                days = 1,
+                aqi = "no",
+                alerts = "no",
+                lang = "vi",
+                cacheControl = "no-cache"
+            )
+        }
+    ): WeatherApiKeyTestResult {
+        val trimmed = rawKey.trim()
+        if (!isKeyConfigured(trimmed)) {
+            return WeatherApiKeyTestResult.Invalid(httpCode = 401, reason = "Khóa rỗng hoặc không hợp lệ")
+        }
+        val queryCoords = String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
+        return try {
+            val response = fetcher(trimmed, queryCoords)
+            if (response.current?.tempC != null && response.current.condition?.code != null) {
+                WeatherApiKeyTestResult.Valid
+            } else {
+                WeatherApiKeyTestResult.NetworkError("Phản hồi thiếu dữ liệu thời tiết hiện tại")
+            }
+        } catch (httpErr: HttpException) {
+            val code = httpErr.code()
+            if (code == 401 || code == 403) {
+                WeatherApiKeyTestResult.Invalid(httpCode = code, reason = "HTTP $code")
+            } else {
+                WeatherApiKeyTestResult.NetworkError("HTTP $code")
+            }
+        } catch (err: WeatherApiFetchException) {
+            val safe = WeatherApiKeyStore.sanitizeMessage(err.message, trimmed)
+            if (err.httpCode == 401 || err.httpCode == 403) {
+                WeatherApiKeyTestResult.Invalid(httpCode = err.httpCode, reason = safe)
+            } else {
+                WeatherApiKeyTestResult.NetworkError(safe.ifBlank { "Lỗi máy chủ" })
+            }
+        } catch (err: Throwable) {
+            val safe = WeatherApiKeyStore.sanitizeMessage(err.message, trimmed)
+                .ifBlank { err.javaClass.simpleName }
+            WeatherApiKeyTestResult.NetworkError(safe)
+        }
     }
 
     suspend fun fetchForecastWithMetadata(
         latitude: Double,
         longitude: Double,
         forceRefresh: Boolean = false,
-        apiKey: String = BuildConfig.WEATHER_API_KEY
+        apiKey: String = WeatherApiKeyStore.getCachedKey()
     ): WeatherApiFetchedData {
         if (!isKeyConfigured(apiKey)) {
-            throw WeatherApiFetchException(httpCode = 401, message = "WEATHER_API_KEY chưa được cấu hình")
+            throw WeatherApiFetchException(httpCode = 401, message = "Khóa WeatherAPI.com chưa được cấu hình")
         }
+        val trimmedKey = apiKey.trim()
         val queryCoords = String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
         val response = try {
             api.getForecast(
-                apiKey = apiKey.trim(),
+                apiKey = trimmedKey,
                 queryCoords = queryCoords,
                 days = 3,
                 aqi = "no",
@@ -237,6 +297,10 @@ object WeatherApiComClient {
                 httpCode = httpErr.code(),
                 message = "WeatherAPI.com HTTP ${httpErr.code()}"
             )
+        } catch (err: Throwable) {
+            val safe = WeatherApiKeyStore.sanitizeMessage(err.message, trimmedKey)
+                .ifBlank { err.javaClass.simpleName }
+            throw WeatherApiFetchException(message = "WeatherAPI.com lỗi kết nối: $safe")
         }
         val now = System.currentTimeMillis()
         val parsed = parseWeatherApiResponseStrict(

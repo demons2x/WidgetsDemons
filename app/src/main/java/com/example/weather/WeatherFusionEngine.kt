@@ -149,6 +149,16 @@ object WeatherFusionEngine {
         }
     }
 
+    fun clearProviderBackoff(source: WeatherDataSource) {
+        synchronized(cacheLock) {
+            providerBackoff.remove(source)
+        }
+    }
+
+    internal fun isProviderInBackoffForTests(source: WeatherDataSource, nowMillis: Long): Boolean {
+        return isProviderInBackoff(source, nowMillis)
+    }
+
     internal fun cacheTtlForSource(source: WeatherDataSource): Long = when (source) {
         WeatherDataSource.MET_NORWAY_PRIMARY,
         WeatherDataSource.FORECAST_FALLBACK -> MET_NORWAY_CACHE_TTL_MS
@@ -297,6 +307,7 @@ object WeatherFusionEngine {
                                 longitude = longitude,
                                 forceRefresh = forceRefresh
                             )
+                            WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.VALID, context = appContext)
                             WeatherProviderSnapshot(
                                 source = WeatherDataSource.WEATHER_API_PRIMARY,
                                 providerName = "WeatherAPI.com",
@@ -306,6 +317,14 @@ object WeatherFusionEngine {
                             )
                         }.onFailure { err ->
                             val httpCode = (err as? WeatherApiFetchException)?.httpCode
+                            val safeMsg = WeatherApiKeyStore.sanitizeMessage(err.message ?: err.javaClass.simpleName)
+                            if (httpCode == 401 || httpCode == 403) {
+                                WeatherApiKeyStore.updateStatus(
+                                    WeatherApiKeyStatus.INVALID,
+                                    "HTTP $httpCode",
+                                    context = appContext
+                                )
+                            }
                             recordProviderFailure(
                                 WeatherDataSource.WEATHER_API_PRIMARY,
                                 System.currentTimeMillis(),
@@ -313,7 +332,7 @@ object WeatherFusionEngine {
                             )
                             WeatherQualityValidator.logRejection(
                                 "WeatherAPI.com",
-                                err.message ?: err.javaClass.simpleName
+                                safeMsg
                             )
                         }.getOrNull()
                     }
@@ -373,7 +392,7 @@ object WeatherFusionEngine {
             rejectionReasons.add("MET Norway: đang tạm nghỉ backoff")
         }
         if (!weatherApiConfigured) {
-            rejectionReasons.add("WeatherAPI.com: chưa cấu hình WEATHER_API_KEY")
+            rejectionReasons.add("WeatherAPI.com: chưa cấu hình khóa API")
         } else if (!shouldFetchWeatherApi) {
             rejectionReasons.add("WeatherAPI.com: đang tạm nghỉ backoff")
         }

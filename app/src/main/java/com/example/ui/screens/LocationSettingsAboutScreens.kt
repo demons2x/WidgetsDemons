@@ -27,12 +27,15 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
@@ -75,6 +80,7 @@ import com.example.ui.components.GlassProgressBar
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
 import com.example.ui.theme.LocalHudGlassTokens
+import com.example.weather.WeatherApiKeyStatus
 import java.util.Locale
 
 @Composable
@@ -355,6 +361,13 @@ fun SettingsScreen(
     hasDownloadedUpdateApk: Boolean = false,
     honorLauncherGlass: Boolean = false,
     isHonorDevice: Boolean = false,
+    weatherApiKeyStatus: WeatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
+    weatherApiKeyMasked: String = "",
+    weatherApiKeyStatusMessage: String? = null,
+    isTestingWeatherApiKey: Boolean = false,
+    onSaveWeatherApiKey: (String) -> Unit = {},
+    onTestWeatherApiKey: (String) -> Unit = {},
+    onClearWeatherApiKey: () -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggle24Hour: (Boolean) -> Unit,
     onToggleFahrenheit: (Boolean) -> Unit,
@@ -504,6 +517,148 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )
+        }
+
+        // WeatherAPI.com API key (optional, stored privately & excluded from backups)
+        var apiKeyInput by remember { mutableStateOf("") }
+        var showApiKey by remember { mutableStateOf(false) }
+        val statusLabel = when (weatherApiKeyStatus) {
+            WeatherApiKeyStatus.NOT_CONFIGURED -> stringResource(R.string.weather_api_key_status_none)
+            WeatherApiKeyStatus.CONFIGURED_UNTESTED -> stringResource(
+                R.string.weather_api_key_status_untested,
+                weatherApiKeyMasked.ifBlank { "••••" }
+            )
+            WeatherApiKeyStatus.VALID -> stringResource(
+                R.string.weather_api_key_status_valid,
+                weatherApiKeyMasked.ifBlank { "••••" }
+            )
+            WeatherApiKeyStatus.INVALID -> stringResource(R.string.weather_api_key_status_invalid)
+            WeatherApiKeyStatus.ERROR -> stringResource(
+                R.string.weather_api_key_status_error,
+                weatherApiKeyStatusMessage ?: "lỗi mạng"
+            )
+        }
+        val statusColor = when (weatherApiKeyStatus) {
+            WeatherApiKeyStatus.VALID -> tokens.accentGreen
+            WeatherApiKeyStatus.INVALID,
+            WeatherApiKeyStatus.ERROR -> tokens.accentOrange
+            WeatherApiKeyStatus.CONFIGURED_UNTESTED -> tokens.accentCyan
+            WeatherApiKeyStatus.NOT_CONFIGURED -> tokens.glassTextSecondary
+        }
+        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentBlue) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Key, contentDescription = null, tint = tokens.accentBlue)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.weather_api_key_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.glassTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.weather_api_key_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.glassTextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = statusColor,
+                modifier = Modifier.testTag("weather_api_key_status")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = apiKeyInput,
+                onValueChange = { apiKeyInput = it },
+                label = { Text(stringResource(R.string.weather_api_key_input_label)) },
+                singleLine = true,
+                visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { showApiKey = !showApiKey },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("weather_api_key_visibility_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = stringResource(R.string.cd_weather_api_key_toggle_visibility),
+                            tint = tokens.glassTextSecondary
+                        )
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = tokens.accentCyan,
+                    unfocusedBorderColor = tokens.glassBorderShadow,
+                    focusedTextColor = tokens.glassTextPrimary,
+                    unfocusedTextColor = tokens.glassTextPrimary,
+                    cursorColor = tokens.accentCyan,
+                    focusedLabelColor = tokens.accentCyan,
+                    unfocusedLabelColor = tokens.glassTextSecondary
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("weather_api_key_input")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassPrimaryButton(
+                    onClick = {
+                        onSaveWeatherApiKey(apiKeyInput)
+                        apiKeyInput = ""
+                        showApiKey = false
+                    },
+                    enabled = apiKeyInput.isNotBlank() && !isTestingWeatherApiKey,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("weather_api_key_save_button")
+                ) {
+                    Text(stringResource(R.string.weather_api_key_save), maxLines = 1)
+                }
+                GlassSecondaryButton(
+                    onClick = {
+                        apiKeyInput = ""
+                        showApiKey = false
+                        onClearWeatherApiKey()
+                    },
+                    enabled = !isTestingWeatherApiKey && (apiKeyInput.isNotBlank() || weatherApiKeyMasked.isNotBlank()),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("weather_api_key_clear_button")
+                ) {
+                    Text(stringResource(R.string.weather_api_key_clear), maxLines = 1)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            GlassSecondaryButton(
+                onClick = { onTestWeatherApiKey(apiKeyInput) },
+                enabled = !isTestingWeatherApiKey && (apiKeyInput.isNotBlank() || weatherApiKeyMasked.isNotBlank()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("weather_api_key_test_button")
+            ) {
+                if (isTestingWeatherApiKey) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = tokens.glassTextPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.weather_api_key_testing), maxLines = 1)
+                } else {
+                    Text(stringResource(R.string.weather_api_key_test), maxLines = 1)
+                }
+            }
         }
 
         // Honor Launcher Glass Mode (experimental)

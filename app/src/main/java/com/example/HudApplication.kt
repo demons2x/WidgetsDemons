@@ -14,6 +14,8 @@ import com.example.data.HudPreferencesRepository
 import com.example.graphics.MemoryManagementEngine
 import com.example.system.SystemMonitorEngine
 import com.example.weather.HtcWeatherAssets
+import com.example.weather.WeatherApiKeyStore
+import com.example.weather.WeatherEngine
 import com.example.widget.HudFonts
 import com.example.widget.WidgetScheduleManager
 import com.example.widget.WidgetUpdateScheduler
@@ -118,6 +120,10 @@ class HudApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // V5: Initialize HTTP caches for all weather clients once before any client is created.
+        WeatherEngine.init(this)
+        // V3: Load user-entered private WeatherAPI.com key into memory once on startup.
+        WeatherApiKeyStore.init(this)
         ClockSyncManager.ensureRegistered(this)
         SystemMonitorEngine.getInstance(this).start()
         appScope.launch {
