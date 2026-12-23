@@ -80,38 +80,41 @@ internal class ComboHudWidgetHost(
     private val requestCodeClock get() = requestCodeBase + 4
     private val requestCodeWeather get() = requestCodeBase + 5
 
+    @Volatile
+    internal var stateLoaderForTests: (suspend (Context, Boolean, Boolean) -> HudTelemetryState)? = null
+
+    @Volatile
+    internal var onRenderThreadForTests: ((String) -> Unit)? = null
+
+    @Volatile
+    internal var widgetDispatcherForTests: ((IntArray, RemoteViews) -> Unit)? = null
+
+    @Volatile
+    internal var lastRenderedSnapshotForTests: com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot? = null
+
+    internal fun resetForTests() {
+        lastRenderedSignature = null
+        lastRenderedEpochMinute = -1L
+        lastBoundFlipperKey = null
+        lastBoundIdsKey = null
+        stateLoaderForTests = null
+        onRenderThreadForTests = null
+        widgetDispatcherForTests = null
+        lastRenderedSnapshotForTests = null
+    }
+
     fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
         if (appWidgetIds.isEmpty()) return
-        ClockSyncManager.ensureRegistered(context.applicationContext)
-
-        if (lastRenderedSignature == null) {
-            runCatching {
-                val quickState = HudPreferencesRepository(context.applicationContext).buildInstantLocalState()
-                val targetAspect = resolveTargetAspect(context, appWidgetManager, appWidgetIds)
-                val views = buildRemoteViews(context, quickState, targetAspect = targetAspect)
-                appWidgetManager.updateAppWidget(appWidgetIds, views)
-            }
-        }
-
-        WidgetScheduleManager.syncScheduleState(context.applicationContext)
+        val appCtx = context.applicationContext
+        ClockSyncManager.ensureRegistered(appCtx)
+        WidgetScheduleManager.syncScheduleState(appCtx)
 
         scope.launch {
-            runCatching {
-                val currentIdsKey = appWidgetIds.joinToString(",")
-                val needsFull = lastRenderedSignature == null || lastBoundIdsKey != currentIdsKey
-                performUpdate(
-                    context = context,
-                    appWidgetManager = appWidgetManager,
-                    appWidgetIds = appWidgetIds,
-                    forceWeatherRefresh = false,
-                    allowNetworkWeatherFetch = false,
-                    requireFullUpdate = needsFull
-                )
-            }
+            runUpdateFromBroadcast(appCtx, appWidgetManager, appWidgetIds)
         }
     }
 
@@ -125,34 +128,56 @@ internal class ComboHudWidgetHost(
             onFinish()
             return
         }
-        ClockSyncManager.ensureRegistered(context.applicationContext)
-
-        if (lastRenderedSignature == null) {
-            runCatching {
-                val quickState = HudPreferencesRepository(context.applicationContext).buildInstantLocalState()
-                val targetAspect = resolveTargetAspect(context, appWidgetManager, appWidgetIds)
-                val views = buildRemoteViews(context, quickState, targetAspect = targetAspect)
-                appWidgetManager.updateAppWidget(appWidgetIds, views)
-            }
-        }
-
-        WidgetScheduleManager.syncScheduleState(context.applicationContext)
+        val appCtx = context.applicationContext
+        ClockSyncManager.ensureRegistered(appCtx)
+        WidgetScheduleManager.syncScheduleState(appCtx)
 
         scope.launch {
             try {
-                val currentIdsKey = appWidgetIds.joinToString(",")
-                val needsFull = lastRenderedSignature == null || lastBoundIdsKey != currentIdsKey
-                performUpdate(
-                    context = context,
-                    appWidgetManager = appWidgetManager,
-                    appWidgetIds = appWidgetIds,
-                    forceWeatherRefresh = false,
-                    allowNetworkWeatherFetch = false,
-                    requireFullUpdate = needsFull
-                )
-            } catch (_: Throwable) {
+                runUpdateFromBroadcast(appCtx, appWidgetManager, appWidgetIds)
             } finally {
                 onFinish()
+            }
+        }
+    }
+
+    private suspend fun runUpdateFromBroadcast(
+        appCtx: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        try {
+            val currentIdsKey = appWidgetIds.joinToString(",")
+            val needsFull = lastRenderedSignature == null || lastBoundIdsKey != currentIdsKey
+            performUpdate(
+                context = appCtx,
+                appWidgetManager = appWidgetManager,
+                appWidgetIds = appWidgetIds,
+                forceWeatherRefresh = false,
+                allowNetworkWeatherFetch = false,
+                requireFullUpdate = needsFull
+            )
+        } catch (_: Throwable) {
+            if (lastRenderedSignature == null) {
+                pushFallbackViewsOffMain(appCtx, appWidgetManager, appWidgetIds)
+            }
+        }
+    }
+
+    private suspend fun pushFallbackViewsOffMain(
+        appCtx: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        runCatching {
+            val fallbackState = WidgetCoordinator.buildLocalStateFallback(appCtx)
+            val targetAspect = resolveTargetAspect(appCtx, appWidgetManager, appWidgetIds)
+            val views = buildRemoteViews(appCtx, fallbackState, targetAspect = targetAspect)
+            val dispatcher = widgetDispatcherForTests
+            if (dispatcher != null) {
+                dispatcher.invoke(appWidgetIds, views)
+            } else {
+                appWidgetManager.updateAppWidget(appWidgetIds, views)
             }
         }
     }
@@ -288,6 +313,7 @@ internal class ComboHudWidgetHost(
         forceWeatherRefresh: Boolean = false,
         allowNetworkWeatherFetch: Boolean = forceWeatherRefresh,
         preloadedState: HudTelemetryState? = null,
+        forceRender: Boolean = forceWeatherRefresh,
         widgetDispatcher: ((IntArray, RemoteViews) -> Unit)? = null
     ) {
         val appCtx = context.applicationContext
@@ -299,7 +325,7 @@ internal class ComboHudWidgetHost(
                 appWidgetManager = manager,
                 appWidgetIds = ids,
                 forceWeatherRefresh = forceWeatherRefresh,
-                forceRender = forceWeatherRefresh,
+                forceRender = forceRender,
                 allowNetworkWeatherFetch = allowNetworkWeatherFetch,
                 preloadedState = preloadedState,
                 isClockOnly = false,
@@ -319,12 +345,14 @@ internal class ComboHudWidgetHost(
     suspend fun syncClockOnly(
         context: Context,
         preloadedState: HudTelemetryState? = null,
+        forceRender: Boolean = false,
         widgetDispatcher: ((IntArray, RemoteViews) -> Unit)? = null
     ) {
         if (ClockRedrawGuard.shouldSkipClockTick(
                 lastRenderedEpochMinute = lastRenderedEpochMinute,
                 nowMillis = System.currentTimeMillis(),
-                hasRenderedOnce = lastRenderedSignature != null
+                hasRenderedOnce = lastRenderedSignature != null,
+                forceRender = forceRender
             )
         ) {
             return
@@ -338,7 +366,7 @@ internal class ComboHudWidgetHost(
                 appWidgetManager = manager,
                 appWidgetIds = ids,
                 forceWeatherRefresh = false,
-                forceRender = false,
+                forceRender = forceRender,
                 allowNetworkWeatherFetch = false,
                 preloadedState = preloadedState,
                 isClockOnly = true,
@@ -523,6 +551,7 @@ internal class ComboHudWidgetHost(
         clockFlipProgress: Float,
         suppressOuterGlass: Boolean = false
     ): Bitmap = HonorGlassMode.withOuterGlassSuppressed(suppressOuterGlass) {
+        onRenderThreadForTests?.invoke(Thread.currentThread().name)
         val renderStartNs = System.nanoTime()
         val bitmap = when (preset) {
             WidgetPresetStyle.HEX_GLASS_5X2 -> HexHudWidgetRenderer.renderBitmap(
@@ -763,21 +792,22 @@ internal class ComboHudWidgetHost(
         preloadedState: HudTelemetryState? = null,
         isClockOnly: Boolean = false,
         widgetDispatcher: ((IntArray, RemoteViews) -> Unit)? = null
-    ) = updateMutex.withLock {
-        val nowMillis = System.currentTimeMillis()
+    ) {
+        val checkNowMillis = System.currentTimeMillis()
         if (isClockOnly && ClockRedrawGuard.shouldSkipClockTick(
                 lastRenderedEpochMinute = lastRenderedEpochMinute,
-                nowMillis = nowMillis,
+                nowMillis = checkNowMillis,
                 hasRenderedOnce = lastRenderedSignature != null,
                 forceRender = forceRender || requireFullUpdate || forceWeatherRefresh
             )
         ) {
-            return@withLock
+            return
         }
 
         val appContext = context.applicationContext
         val targetAspect = resolveTargetAspect(appContext, appWidgetManager, appWidgetIds)
         val repo = HudPreferencesRepository(appContext)
+        val activeDispatcher = widgetDispatcher ?: widgetDispatcherForTests
 
         if (showLoadingStateFirst && !isClockOnly) {
             runCatching {
@@ -801,24 +831,31 @@ internal class ComboHudWidgetHost(
                 } else {
                     null
                 }
-                applyWidgetRender(
-                    appContext = appContext,
-                    appWidgetManager = appWidgetManager,
-                    appWidgetIds = appWidgetIds,
-                    state = loadingState,
-                    animUris = cachedLoadingUris,
-                    clockFlipProgress = 1f,
-                    targetAspect = targetAspect,
-                    requireFullUpdate = requireFullUpdate
-                )
+                updateMutex.withLock {
+                    applyWidgetRender(
+                        appContext = appContext,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetIds = appWidgetIds,
+                        state = loadingState,
+                        animUris = cachedLoadingUris,
+                        clockFlipProgress = 1f,
+                        targetAspect = targetAspect,
+                        requireFullUpdate = requireFullUpdate,
+                        widgetDispatcher = activeDispatcher
+                    )
+                }
             }
         }
 
+        // R2: Fetch state (including any network weather fetch) OUTSIDE updateMutex
+        // so slow network I/O never blocks or delays minute clock tick renders.
+        val loader = stateLoaderForTests
         val state = when {
             preloadedState != null -> preloadedState
+            loader != null -> loader(appContext, forceWeatherRefresh, allowNetworkWeatherFetch)
             isClockOnly -> {
                 WidgetCoordinator.refreshTelemetrySnapshotForClockTick(appContext)
-                repo.buildClockOnlyState(nowMillis)
+                repo.buildClockOnlyState(System.currentTimeMillis())
             }
             allowNetworkWeatherFetch || forceWeatherRefresh -> {
                 withTimeoutOrNull(10_500L) {
@@ -826,17 +863,19 @@ internal class ComboHudWidgetHost(
                         forceWeatherRefresh = forceWeatherRefresh,
                         allowNetworkWeatherFetch = allowNetworkWeatherFetch
                     )
-                } ?: runCatching {
-                    repo.buildCurrentHudState(
-                        forceWeatherRefresh = false,
-                        allowNetworkWeatherFetch = false
-                    )
-                }.getOrElse { repo.buildInstantLocalState() }
+                } ?: WidgetCoordinator.buildLocalStateFallback(appContext)
             }
-            else -> repo.buildCurrentHudState(
-                forceWeatherRefresh = false,
-                allowNetworkWeatherFetch = false
-            )
+            else -> {
+                // R3: If cold-start sticky battery arrived before async RAM/storage init finished,
+                // await/complete the initial read once before building the first widget state.
+                if (lastRenderedSignature == null) {
+                    WidgetCoordinator.ensureInitialTelemetryIfRamMissing(appContext)
+                }
+                repo.buildCurrentHudState(
+                    forceWeatherRefresh = false,
+                    allowNetworkWeatherFetch = false
+                )
+            }
         }
 
         val animAllowed = WidgetAnimationPolicy.isDeviceAnimAllowed(appContext, state)
@@ -853,51 +892,65 @@ internal class ComboHudWidgetHost(
             }
         }
 
-        val honorActive = HonorGlassMode.isActive(appContext)
-        val epochMinute = ClockRedrawGuard.epochMinute(nowMillis)
-        val currentIdsKey = appWidgetIds.joinToString(",")
-        val idsChanged = lastBoundIdsKey != currentIdsKey
-        val surfaceId = "widget_${preset.name}"
-        val snapshot = com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot.from(
-            state = state,
-            aspectRatio = targetAspect,
-            hasAnimOverlay = animUris != null,
-            honorGlassActive = honorActive
-        )
-        val sig = snapshot.toSignatureString(preset.name)
-        val updateDecision = com.example.graphics.ConditionalRenderingEngine.evaluateSnapshotUpdate(
-            surfaceId = surfaceId,
-            snapshot = snapshot,
-            force = forceRender || newlyGenerated || requireFullUpdate || idsChanged
-        )
-        if (!updateDecision.shouldRender) {
-            lastRenderedEpochMinute = epochMinute
-            return@withLock
-        }
+        updateMutex.withLock {
+            val nowMillis = System.currentTimeMillis()
+            if (isClockOnly && ClockRedrawGuard.shouldSkipClockTick(
+                    lastRenderedEpochMinute = lastRenderedEpochMinute,
+                    nowMillis = nowMillis,
+                    hasRenderedOnce = lastRenderedSignature != null,
+                    forceRender = forceRender || requireFullUpdate || forceWeatherRefresh
+                )
+            ) {
+                return@withLock
+            }
 
-        val settledState = state.copy(
-            prevHourText = state.hourText,
-            prevMinuteText = state.minuteText,
-            clockFlipStartNs = 0L
-        )
-        applyWidgetRender(
-            appContext = appContext,
-            appWidgetManager = appWidgetManager,
-            appWidgetIds = appWidgetIds,
-            state = settledState,
-            animUris = animUris,
-            clockFlipProgress = 1f,
-            targetAspect = targetAspect,
-            requireFullUpdate = requireFullUpdate,
-            widgetDispatcher = widgetDispatcher
-        )
-        com.example.graphics.ConditionalRenderingEngine.commitSnapshot(
-            surfaceId = surfaceId,
-            snapshot = snapshot,
-            signature = "$currentIdsKey|$sig"
-        )
-        lastRenderedSignature = sig
-        lastRenderedEpochMinute = epochMinute
+            val honorActive = HonorGlassMode.isActive(appContext)
+            val epochMinute = ClockRedrawGuard.epochMinute(nowMillis)
+            val currentIdsKey = appWidgetIds.joinToString(",")
+            val idsChanged = lastBoundIdsKey != currentIdsKey
+            val surfaceId = "widget_${preset.name}"
+            val snapshot = com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot.from(
+                state = state,
+                aspectRatio = targetAspect,
+                hasAnimOverlay = animUris != null,
+                honorGlassActive = honorActive
+            )
+            val sig = snapshot.toSignatureString(preset.name)
+            val updateDecision = com.example.graphics.ConditionalRenderingEngine.evaluateSnapshotUpdate(
+                surfaceId = surfaceId,
+                snapshot = snapshot,
+                force = forceRender || newlyGenerated || requireFullUpdate || idsChanged
+            )
+            if (!updateDecision.shouldRender) {
+                lastRenderedEpochMinute = epochMinute
+                return@withLock
+            }
+
+            val settledState = state.copy(
+                prevHourText = state.hourText,
+                prevMinuteText = state.minuteText,
+                clockFlipStartNs = 0L
+            )
+            applyWidgetRender(
+                appContext = appContext,
+                appWidgetManager = appWidgetManager,
+                appWidgetIds = appWidgetIds,
+                state = settledState,
+                animUris = animUris,
+                clockFlipProgress = 1f,
+                targetAspect = targetAspect,
+                requireFullUpdate = requireFullUpdate,
+                widgetDispatcher = activeDispatcher
+            )
+            com.example.graphics.ConditionalRenderingEngine.commitSnapshot(
+                surfaceId = surfaceId,
+                snapshot = snapshot,
+                signature = "$currentIdsKey|$sig"
+            )
+            lastRenderedSnapshotForTests = snapshot
+            lastRenderedSignature = sig
+            lastRenderedEpochMinute = epochMinute
+        }
     }
 
     private fun buildFlipperKey(

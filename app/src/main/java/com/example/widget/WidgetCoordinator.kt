@@ -72,46 +72,87 @@ object WidgetCoordinator {
         WidgetPresetStyle.PANEL_PILL_GLASS_5X2 -> PanelPillHudWidgetProvider::class.java
     }
 
+    internal suspend fun buildLocalStateFallback(appCtx: Context): HudTelemetryState {
+        val repo = HudPreferencesRepository(appCtx)
+        return runCatching {
+            repo.buildCurrentHudState(
+                forceWeatherRefresh = false,
+                allowNetworkWeatherFetch = false
+            )
+        }.getOrElse {
+            runCatching {
+                repo.buildClockOnlyState(System.currentTimeMillis())
+            }.getOrElse {
+                repo.buildInstantLocalState()
+            }
+        }
+    }
+
+    internal suspend fun ensureInitialTelemetryIfRamMissing(appCtx: Context) {
+        val engine = com.example.system.SystemMonitorEngine.getInstance(appCtx)
+        val current = engine.getCurrentSnapshot()
+        if (current.snapshotUpdatedAtMs > 0L && !current.ram.usedPercent.isAvailable) {
+            refreshTelemetrySnapshotForClockTick(appCtx)
+        }
+    }
+
     suspend fun updateAllWidgetProviders(
         context: Context,
         forceWeatherRefresh: Boolean = false,
         allowNetworkWeatherFetch: Boolean = forceWeatherRefresh,
-        preloadedState: HudTelemetryState? = null
-    ): Unit = coordinatorMutex.withLock {
+        preloadedState: HudTelemetryState? = null,
+        forceRender: Boolean = forceWeatherRefresh
+    ) {
         val appCtx = context.applicationContext
         val manager = AppWidgetManager.getInstance(appCtx)
-        val activeComboHosts = comboHosts().filter { host ->
+        val preCheckCombo = comboHosts().filter { host ->
             manager.getAppWidgetIds(ComponentName(appCtx, host.providerClass)).isNotEmpty()
         }
-        val hasHtc = manager.getAppWidgetIds(ComponentName(appCtx, HtcFlipWidgetProvider::class.java)).isNotEmpty()
-        if (activeComboHosts.isEmpty() && !hasHtc) {
+        val preCheckHtc = manager.getAppWidgetIds(ComponentName(appCtx, HtcFlipWidgetProvider::class.java)).isNotEmpty()
+        if (preCheckCombo.isEmpty() && !preCheckHtc) {
             WidgetScheduleManager.cancelAllWhenNoWidgets(appCtx)
             return
         }
 
+        // R2: Fetch weather/state OUTSIDE coordinatorMutex so slow network I/O never delays clock ticks.
         val sharedState = preloadedState ?: runCatching {
+            if (!allowNetworkWeatherFetch && !forceWeatherRefresh) {
+                ensureInitialTelemetryIfRamMissing(appCtx)
+            }
             HudPreferencesRepository(appCtx).buildCurrentHudState(
                 forceWeatherRefresh = forceWeatherRefresh,
                 allowNetworkWeatherFetch = allowNetworkWeatherFetch
             )
-        }.getOrElse { HudPreferencesRepository(appCtx).buildInstantLocalState() }
+        }.getOrElse { buildLocalStateFallback(appCtx) }
 
-        for (host in activeComboHosts) {
-            host.updateAllWidgets(
-                context = appCtx,
-                forceWeatherRefresh = forceWeatherRefresh,
-                allowNetworkWeatherFetch = false,
-                preloadedState = sharedState
-            )
-        }
-        if (hasHtc) {
-            updatePresetProvider(
-                context = appCtx,
-                providerClass = HtcFlipWidgetProvider::class.java,
-                preset = WidgetPresetStyle.HTC_FLIP,
-                preloadedState = sharedState,
-                forceRender = forceWeatherRefresh
-            )
+        coordinatorMutex.withLock {
+            val activeComboHosts = comboHosts().filter { host ->
+                manager.getAppWidgetIds(ComponentName(appCtx, host.providerClass)).isNotEmpty()
+            }
+            val hasHtc = manager.getAppWidgetIds(ComponentName(appCtx, HtcFlipWidgetProvider::class.java)).isNotEmpty()
+            if (activeComboHosts.isEmpty() && !hasHtc) {
+                WidgetScheduleManager.cancelAllWhenNoWidgets(appCtx)
+                return
+            }
+
+            for (host in activeComboHosts) {
+                host.updateAllWidgets(
+                    context = appCtx,
+                    forceWeatherRefresh = forceWeatherRefresh,
+                    allowNetworkWeatherFetch = false,
+                    preloadedState = sharedState,
+                    forceRender = forceRender
+                )
+            }
+            if (hasHtc) {
+                updatePresetProvider(
+                    context = appCtx,
+                    providerClass = HtcFlipWidgetProvider::class.java,
+                    preset = WidgetPresetStyle.HTC_FLIP,
+                    preloadedState = sharedState,
+                    forceRender = forceRender
+                )
+            }
         }
     }
 
@@ -135,7 +176,10 @@ object WidgetCoordinator {
         )
     }
 
-    suspend fun syncAllClocks(context: Context): Unit = coordinatorMutex.withLock {
+    suspend fun syncAllClocks(
+        context: Context,
+        forceRender: Boolean = false
+    ): Unit = coordinatorMutex.withLock {
         val appCtx = context.applicationContext
         val manager = AppWidgetManager.getInstance(appCtx)
         val activeComboHosts = comboHosts().filter { host ->
@@ -148,16 +192,18 @@ object WidgetCoordinator {
         }
 
         val nowMillis = System.currentTimeMillis()
-        val hasDueCombo = activeComboHosts.any { !it.willSkipClockTick(nowMillis) }
-        val hasDueHtc = hasHtc && !willPresetSkipClockTick(WidgetPresetStyle.HTC_FLIP, nowMillis)
-        if (!hasDueCombo && !hasDueHtc) {
-            return
+        if (!forceRender) {
+            val hasDueCombo = activeComboHosts.any { !it.willSkipClockTick(nowMillis) }
+            val hasDueHtc = hasHtc && !willPresetSkipClockTick(WidgetPresetStyle.HTC_FLIP, nowMillis)
+            if (!hasDueCombo && !hasDueHtc) {
+                return
+            }
         }
 
         refreshTelemetrySnapshotForClockTick(appCtx)
         val clockState = HudPreferencesRepository(appCtx).buildClockOnlyState(nowMillis)
         for (host in activeComboHosts) {
-            host.syncClockOnly(appCtx, preloadedState = clockState)
+            host.syncClockOnly(appCtx, preloadedState = clockState, forceRender = forceRender)
         }
         if (hasHtc) {
             updatePresetProvider(
@@ -165,7 +211,7 @@ object WidgetCoordinator {
                 providerClass = HtcFlipWidgetProvider::class.java,
                 preset = WidgetPresetStyle.HTC_FLIP,
                 preloadedState = clockState,
-                forceRender = false,
+                forceRender = forceRender,
                 isClockTick = true
             )
         }
@@ -229,12 +275,8 @@ object WidgetCoordinator {
             refreshTelemetrySnapshotForClockTick(appCtx)
             HudPreferencesRepository(appCtx).buildClockOnlyState(nowMillis)
         } else {
-            runCatching {
-                HudPreferencesRepository(appCtx).buildCurrentHudState(
-                    forceWeatherRefresh = false,
-                    allowNetworkWeatherFetch = false
-                )
-            }.getOrElse { HudPreferencesRepository(appCtx).buildInstantLocalState() }
+            ensureInitialTelemetryIfRamMissing(appCtx)
+            buildLocalStateFallback(appCtx)
         }
 
         val honorActive = HonorGlassMode.isActive(appCtx)

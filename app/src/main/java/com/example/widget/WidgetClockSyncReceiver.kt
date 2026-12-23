@@ -74,10 +74,22 @@ class WidgetClockSyncReceiver : BroadcastReceiver() {
                             allowNetworkWeatherFetch = false
                         )
                     }
-                    WidgetScheduleManager.ACTION_SHARED_CLOCK_SYNC,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED,
-                    Intent.ACTION_DATE_CHANGED,
+                    Intent.ACTION_DATE_CHANGED -> {
+                        val reason = when (action) {
+                            Intent.ACTION_TIME_CHANGED -> "time_changed"
+                            Intent.ACTION_TIMEZONE_CHANGED -> "timezone_changed"
+                            else -> "date_changed"
+                        }
+                        WidgetScheduleManager.syncScheduleState(appCtx)
+                        WidgetUpdateScheduler.requestClockSyncJob(
+                            context = appCtx,
+                            reason = reason,
+                            forceRender = true
+                        )?.join()
+                    }
+                    WidgetScheduleManager.ACTION_SHARED_CLOCK_SYNC,
                     Intent.ACTION_USER_PRESENT -> {
                         WidgetScheduleManager.syncScheduleState(appCtx)
                         WidgetUpdateScheduler.requestClockSyncNow(appCtx)
@@ -104,7 +116,7 @@ class WidgetClockSyncReceiver : BroadcastReceiver() {
                 if (!isBootOrReplace && !WidgetScheduleManager.hasAnyInstalledWidgets(appCtx)) {
                     WidgetScheduleManager.cancelAllWhenNoWidgets(appCtx)
                 }
-                pendingResult.finish()
+                pendingResult?.finish()
             }
         }
     }

@@ -22,7 +22,7 @@ class SystemHudWidgetProvider : AppWidgetProvider() {
     ) {
         val pendingResult = goAsync()
         host.onUpdateAsync(context, appWidgetManager, appWidgetIds) {
-            pendingResult.finish()
+            pendingResult?.finish()
         }
     }
 
@@ -34,7 +34,7 @@ class SystemHudWidgetProvider : AppWidgetProvider() {
     ) {
         val pendingResult = goAsync()
         host.onAppWidgetOptionsChangedAsync(context, appWidgetId) {
-            pendingResult.finish()
+            pendingResult?.finish()
         }
     }
 
