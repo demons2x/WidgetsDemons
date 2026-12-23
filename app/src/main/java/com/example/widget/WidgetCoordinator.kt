@@ -115,6 +115,26 @@ object WidgetCoordinator {
         }
     }
 
+    internal suspend fun refreshTelemetrySnapshotForClockTick(appCtx: Context) {
+        runCatching {
+            val engine = com.example.system.SystemMonitorEngine.getInstance(appCtx)
+            val fresh = engine.refreshForClockTick()
+            if (fresh.snapshotUpdatedAtMs > 0L) {
+                HudPreferencesRepository.recordTelemetrySnapshot(
+                    com.example.system.SystemMonitorEngine.toLegacySnapshot(fresh)
+                )
+            }
+        }
+    }
+
+    private fun willPresetSkipClockTick(preset: WidgetPresetStyle, nowMillis: Long): Boolean {
+        return ClockRedrawGuard.shouldSkipClockTick(
+            lastRenderedEpochMinute = lastPresetClockEpochMinutes[preset] ?: -1L,
+            nowMillis = nowMillis,
+            hasRenderedOnce = lastPresetSignatures[preset] != null
+        )
+    }
+
     suspend fun syncAllClocks(context: Context): Unit = coordinatorMutex.withLock {
         val appCtx = context.applicationContext
         val manager = AppWidgetManager.getInstance(appCtx)
@@ -127,7 +147,15 @@ object WidgetCoordinator {
             return
         }
 
-        val clockState = HudPreferencesRepository(appCtx).buildClockOnlyState()
+        val nowMillis = System.currentTimeMillis()
+        val hasDueCombo = activeComboHosts.any { !it.willSkipClockTick(nowMillis) }
+        val hasDueHtc = hasHtc && !willPresetSkipClockTick(WidgetPresetStyle.HTC_FLIP, nowMillis)
+        if (!hasDueCombo && !hasDueHtc) {
+            return
+        }
+
+        refreshTelemetrySnapshotForClockTick(appCtx)
+        val clockState = HudPreferencesRepository(appCtx).buildClockOnlyState(nowMillis)
         for (host in activeComboHosts) {
             host.syncClockOnly(appCtx, preloadedState = clockState)
         }
@@ -148,7 +176,10 @@ object WidgetCoordinator {
         val manager = AppWidgetManager.getInstance(appCtx)
         val hasHtc = manager.getAppWidgetIds(ComponentName(appCtx, HtcFlipWidgetProvider::class.java)).isNotEmpty()
         if (!hasHtc) return
-        val clockState = HudPreferencesRepository(appCtx).buildClockOnlyState()
+        val nowMillis = System.currentTimeMillis()
+        if (willPresetSkipClockTick(WidgetPresetStyle.HTC_FLIP, nowMillis)) return
+        refreshTelemetrySnapshotForClockTick(appCtx)
+        val clockState = HudPreferencesRepository(appCtx).buildClockOnlyState(nowMillis)
         updatePresetProvider(
             context = appCtx,
             providerClass = HtcFlipWidgetProvider::class.java,
@@ -193,8 +224,10 @@ object WidgetCoordinator {
             return
         }
 
+        val nowMillis = System.currentTimeMillis()
         val state = preloadedState ?: if (isClockTick) {
-            HudPreferencesRepository(appCtx).buildClockOnlyState()
+            refreshTelemetrySnapshotForClockTick(appCtx)
+            HudPreferencesRepository(appCtx).buildClockOnlyState(nowMillis)
         } else {
             runCatching {
                 HudPreferencesRepository(appCtx).buildCurrentHudState(
@@ -206,10 +239,9 @@ object WidgetCoordinator {
 
         val honorActive = HonorGlassMode.isActive(appCtx)
         val aspect = resolveTargetAspect(appCtx, manager, ids, defaultAspect = 2.05f)
-        val signature = buildPresetSignature(preset, state, aspect, honorActive)
         val idsKey = ids.joinToString(",")
         val idsChanged = lastPresetIdsKeys[preset] != idsKey
-        val epochMinute = ClockRedrawGuard.epochMinute(System.currentTimeMillis())
+        val epochMinute = ClockRedrawGuard.epochMinute(nowMillis)
         val surfaceId = "preset_${preset.name}"
         val snapshot = ConditionalRenderingEngine.WidgetStateSnapshot.from(
             state = state,
@@ -217,12 +249,13 @@ object WidgetCoordinator {
             hasAnimOverlay = false,
             honorGlassActive = honorActive
         )
+        val signature = snapshot.toSignatureString(preset.name)
         val decision = ConditionalRenderingEngine.evaluateSnapshotUpdate(
             surfaceId = surfaceId,
             snapshot = snapshot,
             force = forceRender || idsChanged
         )
-        if (!forceRender && !idsChanged && !decision.shouldRender && signature == lastPresetSignatures[preset]) {
+        if (!forceRender && !idsChanged && !decision.shouldRender) {
             lastPresetClockEpochMinutes[preset] = epochMinute
             return
         }
@@ -239,63 +272,6 @@ object WidgetCoordinator {
             lastPresetSignatures[preset] = signature
             lastPresetClockEpochMinutes[preset] = epochMinute
             lastPresetIdsKeys[preset] = idsKey
-        }
-    }
-
-    private fun buildPresetSignature(
-        preset: WidgetPresetStyle,
-        state: HudTelemetryState,
-        aspect: Float,
-        honorGlassActive: Boolean
-    ): String {
-        return buildString(120) {
-            append(preset.name).append('|')
-            append(state.hourText).append(':').append(state.minuteText).append('|')
-            append(state.use24Hour).append('|')
-            append(state.gregorianDateText).append('|')
-            append(state.locationName).append('|')
-            append(state.currentTempC).append('|')
-            append(state.highTempC).append('|')
-            append(state.lowTempC).append('|')
-            append(state.humidityPercent).append('|')
-            append(state.windSpeedKmh?.roundToInt()).append('|')
-            append(state.uvIndex?.roundToInt()).append('|')
-            append(state.weatherCode).append('|')
-            append(state.isDay).append('|')
-            append(state.weatherSource.name).append('|')
-            append(state.weatherConditionLabel).append('|')
-            append(state.isWeatherStale).append('|')
-            append(state.weatherValidAtMillis / 60_000L).append('|')
-            append(state.weatherUpdatedAtMillis / 60_000L).append('|')
-            append(state.batteryPercent).append('|')
-            append(state.batteryAvailable).append('|')
-            append(state.isCharging).append('|')
-            append((state.batteryTempC * 10f).roundToInt()).append('|')
-            append(state.batteryTempAvailable).append('|')
-            append(state.ramUsedPercent).append('|')
-            append(state.ramAvailable).append('|')
-            append((state.ramUsedGb * 10f).roundToInt()).append('|')
-            append(state.storageUsedPercent).append('|')
-            append(state.storageAvailable).append('|')
-            append((state.storageUsedGb * 10f).roundToInt()).append('|')
-            append(state.useFahrenheit).append('|')
-            append(state.windSpeedUnit.name).append('|')
-            append(state.themeMode.name).append('|')
-            append((state.panelOpacity * 100f).toInt()).append('|')
-            append(state.customization.clockStyle.name).append('|')
-            append(state.customization.accentColorArgb).append('|')
-            append(state.customization.backgroundTintArgb).append('|')
-            append((state.customization.fontScale * 100f).roundToInt()).append('|')
-            append((state.customization.spacingScale * 100f).roundToInt()).append('|')
-            append("cr=").append(com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)).append('|')
-            append(state.customization.showLunarDate).append('|')
-            append(state.customization.showWeatherSection).append('|')
-            append(state.customization.showBatteryTab).append('|')
-            append(state.customization.showTempTab).append('|')
-            append(state.customization.showRamTab).append('|')
-            append(state.customization.showStorageTab).append('|')
-            append((aspect * 100f).roundToInt()).append('|')
-            append("hg=").append(honorGlassActive)
         }
     }
 

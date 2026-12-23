@@ -227,10 +227,14 @@ data class SystemTelemetrySnapshot(
     val hasActiveWidgets: Boolean = false,
     val snapshotUpdatedAtMs: Long = 0L
 ) {
+    /**
+     * Immediate widget update filter (V2): only battery percent or charging state changes
+     * may trigger an out-of-band widget render. RAM, storage, and temperature changes are
+     * refreshed on the next minute clock tick.
+     */
     fun hasDisplayedWidgetChangeFrom(other: SystemTelemetrySnapshot): Boolean {
-        return battery.hasDisplayedChangeFrom(other.battery) ||
-            ram.hasDisplayedChangeFrom(other.ram) ||
-            storage.hasDisplayedChangeFrom(other.storage)
+        return battery.percent.value != other.battery.percent.value ||
+            battery.isCharging != other.battery.isCharging
     }
 
     fun hasDisplayedUiChangeFrom(other: SystemTelemetrySnapshot): Boolean {

@@ -62,7 +62,7 @@ object WidgetUpdateScheduler {
         WidgetPerfLogger.init(appCtx)
         WidgetPerfLogger.recordUpdateRequest(reason.ifBlank { "update" })
         synchronized(stateLock) {
-            if (pendingFullUpdate) {
+            if (pendingFullUpdate || pendingClockOnly) {
                 coalescedCount.incrementAndGet()
             }
             pendingAppContext = appCtx
@@ -85,7 +85,7 @@ object WidgetUpdateScheduler {
         WidgetPerfLogger.init(appCtx)
         WidgetPerfLogger.recordUpdateRequest(reason.ifBlank { "clock_sync" })
         synchronized(stateLock) {
-            if (pendingClockOnly && !pendingFullUpdate) {
+            if (pendingClockOnly || pendingFullUpdate) {
                 coalescedCount.incrementAndGet()
             }
             pendingAppContext = appCtx

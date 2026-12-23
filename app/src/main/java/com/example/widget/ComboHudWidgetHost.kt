@@ -308,6 +308,14 @@ internal class ComboHudWidgetHost(
         }
     }
 
+    internal fun willSkipClockTick(nowMillis: Long): Boolean {
+        return ClockRedrawGuard.shouldSkipClockTick(
+            lastRenderedEpochMinute = lastRenderedEpochMinute,
+            nowMillis = nowMillis,
+            hasRenderedOnce = lastRenderedSignature != null
+        )
+    }
+
     suspend fun syncClockOnly(
         context: Context,
         preloadedState: HudTelemetryState? = null,
@@ -808,7 +816,10 @@ internal class ComboHudWidgetHost(
 
         val state = when {
             preloadedState != null -> preloadedState
-            isClockOnly -> repo.buildClockOnlyState(nowMillis)
+            isClockOnly -> {
+                WidgetCoordinator.refreshTelemetrySnapshotForClockTick(appContext)
+                repo.buildClockOnlyState(nowMillis)
+            }
             allowNetworkWeatherFetch || forceWeatherRefresh -> {
                 withTimeoutOrNull(10_500L) {
                     repo.buildCurrentHudState(
@@ -844,7 +855,6 @@ internal class ComboHudWidgetHost(
 
         val honorActive = HonorGlassMode.isActive(appContext)
         val epochMinute = ClockRedrawGuard.epochMinute(nowMillis)
-        val sig = stateSignature(state, hasAnimOverlay = animUris != null, targetAspect = targetAspect, honorGlassActive = honorActive)
         val currentIdsKey = appWidgetIds.joinToString(",")
         val idsChanged = lastBoundIdsKey != currentIdsKey
         val surfaceId = "widget_${preset.name}"
@@ -854,6 +864,7 @@ internal class ComboHudWidgetHost(
             hasAnimOverlay = animUris != null,
             honorGlassActive = honorActive
         )
+        val sig = snapshot.toSignatureString(preset.name)
         val updateDecision = com.example.graphics.ConditionalRenderingEngine.evaluateSnapshotUpdate(
             surfaceId = surfaceId,
             snapshot = snapshot,
@@ -903,66 +914,6 @@ internal class ComboHudWidgetHost(
         val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
         val wxIconNum = WeatherIcons.iconNumber(state.weatherCode, state.isDay)
         return "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${state.customization.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp|$uriTag"
-    }
-
-    private fun stateSignature(
-        state: HudTelemetryState,
-        hasAnimOverlay: Boolean,
-        targetAspect: Float,
-        honorGlassActive: Boolean
-    ): String {
-        return buildString(120) {
-            append(preset.name).append('|')
-            append(state.hourText).append(':')
-            append(state.minuteText).append('|')
-            append(state.gregorianDateText).append('|')
-            append(state.locationName).append('|')
-            append(state.currentTempC).append('|')
-            append(state.highTempC).append('|')
-            append(state.lowTempC).append('|')
-            append(state.humidityPercent).append('|')
-            append(state.windSpeedKmh?.roundToInt()).append('|')
-            append(state.uvIndex?.roundToInt()).append('|')
-            append(state.windSpeedUnit.name).append('|')
-            append(state.weatherCode).append('|')
-            append(state.isDay).append('|')
-            append(state.isWeatherLoading).append('|')
-            append(state.weatherSource.name).append('|')
-            append(state.weatherConditionLabel).append('|')
-            append(state.isWeatherStale).append('|')
-            append(state.weatherValidAtMillis / 60_000L).append('|')
-            append(state.weatherUpdatedAtMillis / 60_000L).append('|')
-            append(state.batteryPercent).append('|')
-            append(state.batteryAvailable).append('|')
-            append(state.isCharging).append('|')
-            append((state.batteryTempC * 10f).toInt()).append('|')
-            append(state.batteryTempAvailable).append('|')
-            append(state.ramUsedPercent).append('|')
-            append(state.ramAvailable).append('|')
-            append((state.ramUsedGb * 10f).roundToInt()).append('|')
-            append(state.storageUsedPercent).append('|')
-            append(state.storageAvailable).append('|')
-            append((state.storageUsedGb * 10f).roundToInt()).append('|')
-            append(state.useFahrenheit).append('|')
-            append((state.panelOpacity * 100f).toInt()).append('|')
-            append(state.customization.clockStyle.name).append('|')
-            append(state.customization.accentColorArgb).append('|')
-            append(state.customization.backgroundTintArgb).append('|')
-            append((state.customization.fontScale * 100f).roundToInt()).append('|')
-            append((state.customization.spacingScale * 100f).roundToInt()).append('|')
-            append("cr=").append(com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)).append('|')
-            append(state.customization.showSeconds).append('|')
-            append(state.customization.showLunarDate).append('|')
-            append(state.customization.showWeatherSection).append('|')
-            append(state.customization.showBatteryTab).append('|')
-            append(state.customization.showTempTab).append('|')
-            append(state.customization.showRamTab).append('|')
-            append(state.customization.showStorageTab).append('|')
-            append(state.customization.enableWidgetWeatherAnimation).append('|')
-            append((targetAspect * 100f).roundToInt()).append('|')
-            append(hasAnimOverlay).append('|')
-            append("hg=").append(honorGlassActive)
-        }
     }
 
     private fun resolveTargetAspect(

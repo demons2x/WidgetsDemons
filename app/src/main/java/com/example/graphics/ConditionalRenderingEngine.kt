@@ -35,11 +35,13 @@ object ConditionalRenderingEngine {
     }
 
     /**
-     * Compact immutable snapshot of only the values that visibly affect rendered widget UI.
+     * Single canonical immutable snapshot of the values that affect rendered widget UI.
+     * Shared across both Combo and Preset widget rendering paths (V7).
      */
     data class WidgetStateSnapshot(
         val hourText: String,
         val minuteText: String,
+        val displayedSecond: Int = -1,
         val use24Hour: Boolean,
         val dateAndLocationKey: String,
         val currentTempC: Int?,
@@ -54,6 +56,24 @@ object ConditionalRenderingEngine {
         val settingsKey: String,
         val layoutKey: String
     ) {
+        fun toSignatureString(surfaceTag: String): String = buildString(256) {
+            append(surfaceTag).append('|')
+            append(hourText).append(':').append(minuteText).append(':').append(displayedSecond).append('|')
+            append(use24Hour).append('|')
+            append(dateAndLocationKey).append('|')
+            append(currentTempC).append('|')
+            append(highLowTempKey).append('|')
+            append(weatherConditionKey).append('|')
+            append(humidityPercent).append('|')
+            append(windUvKey).append('|')
+            append(batteryKey).append('|')
+            append(thermalKey).append('|')
+            append(ramKey).append('|')
+            append(storageKey).append('|')
+            append(settingsKey).append('|')
+            append(layoutKey)
+        }
+
         companion object {
             fun from(
                 state: HudTelemetryState,
@@ -61,21 +81,26 @@ object ConditionalRenderingEngine {
                 hasAnimOverlay: Boolean = false,
                 honorGlassActive: Boolean = false
             ): WidgetStateSnapshot {
+                val showSeconds = state.customization.showSeconds
+                val displayedSecond = if (showSeconds) state.second else -1
+                val weatherUpdatedAtMinute = state.weatherUpdatedAtMillis / 60_000L
+                val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
                 return WidgetStateSnapshot(
                     hourText = state.hourText,
                     minuteText = state.minuteText,
+                    displayedSecond = displayedSecond,
                     use24Hour = state.use24Hour,
                     dateAndLocationKey = "${state.gregorianDateText}|${state.lunarDateText}|${state.locationName}",
                     currentTempC = state.currentTempC,
                     highLowTempKey = "${state.highTempC}|${state.lowTempC}|${state.useFahrenheit}",
-                    weatherConditionKey = "${state.weatherCode}|${state.weatherEffect.name}|${state.isDay}|${state.isWeatherStale}|${state.weatherSource.name}",
+                    weatherConditionKey = "${state.weatherCode}|${state.weatherEffect.name}|${state.isDay}|${state.isWeatherLoading}|${state.isWeatherStale}|${state.weatherSource.name}|${state.weatherConditionLabel}|wm=$weatherUpdatedAtMinute",
                     humidityPercent = state.humidityPercent,
                     windUvKey = "${state.windSpeedKmh?.roundToInt()}|${state.windSpeedUnit.name}|${state.uvIndex?.roundToInt()}",
                     batteryKey = "${state.batteryPercent}|${state.batteryAvailable}|${state.isCharging}",
                     thermalKey = "${(state.batteryTempC * 10f).roundToInt()}|${state.batteryTempAvailable}",
-                    ramKey = "${state.ramUsedPercent}|${state.ramAvailable}|${(state.ramUsedGb * 10f).roundToInt()}",
-                    storageKey = "${state.storageUsedPercent}|${state.storageAvailable}|${(state.storageUsedGb * 10f).roundToInt()}",
-                    settingsKey = "${state.themeMode.name}|${(state.panelOpacity * 100f).roundToInt()}|${state.customization.clockStyle.name}|${state.customization.accentColorArgb}|${state.customization.backgroundTintArgb}|${(state.customization.fontScale * 100f).roundToInt()}|${(state.customization.spacingScale * 100f).roundToInt()}|cr=${com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)}|${state.customization.showLunarDate}|${state.customization.showWeatherSection}|${state.customization.showBatteryTab}|${state.customization.showTempTab}|${state.customization.showRamTab}|${state.customization.showStorageTab}|$hasAnimOverlay|hg=$honorGlassActive",
+                    ramKey = "${state.ramUsedPercent}|${state.ramAvailable}|${(state.ramUsedGb * 10f).roundToInt()}|${(state.ramTotalGb * 10f).roundToInt()}",
+                    storageKey = "${state.storageUsedPercent}|${state.storageAvailable}|${(state.storageUsedGb * 10f).roundToInt()}|${(state.storageTotalGb * 10f).roundToInt()}",
+                    settingsKey = "${state.themeMode.name}|${(state.panelOpacity * 100f).roundToInt()}|${state.customization.clockStyle.name}|${state.customization.accentColorArgb}|${state.customization.backgroundTintArgb}|${(state.customization.fontScale * 100f).roundToInt()}|${(state.customization.spacingScale * 100f).roundToInt()}|cr=$crDp|sec=$showSeconds|${state.customization.showLunarDate}|${state.customization.showWeatherSection}|${state.customization.showBatteryTab}|${state.customization.showTempTab}|${state.customization.showRamTab}|${state.customization.showStorageTab}|anim=${state.customization.enableWidgetWeatherAnimation}|$hasAnimOverlay|hg=$honorGlassActive",
                     layoutKey = "${(aspectRatio * 100f).roundToInt()}"
                 )
             }
@@ -123,6 +148,7 @@ object ConditionalRenderingEngine {
         val changed = LinkedHashSet<StateField>(4)
         if (previous.hourText != current.hourText ||
             previous.minuteText != current.minuteText ||
+            previous.displayedSecond != current.displayedSecond ||
             previous.use24Hour != current.use24Hour
         ) {
             changed.add(StateField.CLOCK)

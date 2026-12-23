@@ -261,7 +261,7 @@ class SystemMonitorEngine(
         isPowerSaveMode = runCatching { dataSource.isPowerSaveMode() }.getOrDefault(false)
         scope.launch {
             refreshBatteryStickyIfNeeded()
-            refreshDueMetricsInternal(forceAll = false, forceStorage = false, notifyWidget = true)
+            refreshDueMetricsInternal(forceAll = false, forceStorage = false, notifyWidget = false)
             rescheduleNextTick()
         }
     }
@@ -293,8 +293,29 @@ class SystemMonitorEngine(
      * never called on a continuous polling loop.
      */
     fun refreshBatteryStickyIfNeeded() {
+        refreshBatteryStickyInternal(notifyWidget = true)
+    }
+
+    private fun refreshBatteryStickyInternal(notifyWidget: Boolean) {
         val sticky = runCatching { dataSource.readStickyBatteryIntent() }.getOrNull() ?: return
-        onBatteryChangedIntent(sticky)
+        batteryEventCount.incrementAndGet()
+        val info = runCatching { dataSource.readBatteryFromIntent(sticky) }
+            .onFailure { sensorErrorCount.incrementAndGet() }
+            .getOrNull() ?: return
+        applyBatteryInfo(info, notifyWidget = notifyWidget)
+    }
+
+    /**
+     * Reads fresh battery (from sticky broadcast) and any due/uninitialized metrics once
+     * for a widget minute clock tick, without emitting a separate widget update callback.
+     */
+    suspend fun refreshForClockTick(): SystemTelemetrySnapshot = withContext(ioDispatcher) {
+        refreshBatteryStickyInternal(notifyWidget = false)
+        refreshDueMetricsInternal(
+            forceAll = false,
+            forceStorage = false,
+            notifyWidget = false
+        )
     }
 
     suspend fun refreshDueMetricsNow(
@@ -347,12 +368,9 @@ class SystemMonitorEngine(
 
     internal fun computeNextDelayMs(nowElapsedMs: Long = clock.elapsedRealtimeMs()): Long? {
         val hasUi = activeUiCollectors.get() > 0
-        val hasWidgets = runCatching { dataSource.hasActiveWidgets() }.getOrDefault(false)
-        // Stop scheduling completely when no UI is open and no widgets are installed
-        if (!hasUi && !hasWidgets) return null
-        // When screen is OFF and no UI is foregrounded, rely on broadcast events / WorkManager / screen-on
-        // rather than keeping a timer waking the CPU while the display is dark.
-        if (!isScreenInteractive && !hasUi) return null
+        // Stop periodic polling whenever no in-app UI collector is active (even if widgets exist).
+        // Widgets pull fresh telemetry once per minute tick and receive battery %/charging via broadcast.
+        if (!hasUi || !isScreenInteractive) return null
 
         val intervals = getActiveIntervals()
         val tempWait = (intervals.tempMs - elapsedSince(nowElapsedMs, lastTempReadElapsedMs)).coerceAtLeast(0L)
@@ -373,7 +391,7 @@ class SystemMonitorEngine(
                 refreshDueMetricsInternal(
                     forceAll = false,
                     forceStorage = false,
-                    notifyWidget = true
+                    notifyWidget = false
                 )
                 rescheduleNextTick()
             }
