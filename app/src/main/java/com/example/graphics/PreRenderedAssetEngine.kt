@@ -117,6 +117,7 @@ object PreRenderedAssetEngine {
         encodedFileCount.incrementAndGet()
         totalEncodedBytes.addAndGet(bytes)
         lastEncodeDurationMs.set(elapsedMs)
+        com.example.widget.WidgetPerfLogger.recordFileWrite(elapsedMs)
         return EncodeResult(
             success = true,
             bytesWritten = bytes,

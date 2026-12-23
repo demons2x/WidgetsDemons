@@ -443,6 +443,7 @@ object WidgetCoordinator {
             val widthPx = (shortEdge * 1.40f).roundToInt().coerceIn(1240, 2048)
             val heightPx = (widthPx / safeAspect).roundToInt().coerceIn(540, 1020)
 
+            val renderStartNs = System.nanoTime()
             val bitmap = HonorGlassMode.withOuterGlassSuppressed(HonorGlassMode.isActive(appContext)) {
                 PresetWidgetRenderer.renderPresetBitmap(
                     context = appContext,
@@ -452,6 +453,9 @@ object WidgetCoordinator {
                     heightPx = heightPx
                 )
             }
+            val renderElapsedMs = ((System.nanoTime() - renderStartNs) / 1_000_000L).coerceAtLeast(0L)
+            WidgetPerfLogger.init(appContext)
+            WidgetPerfLogger.recordBitmapRender(preset.name, renderElapsedMs)
             val dir = File(appContext.filesDir, HUD_RENDER_DIR).apply { mkdirs() }
             val prefix = "preset_${preset.name.lowercase()}_"
             val seq = seqCounter.incrementAndGet()

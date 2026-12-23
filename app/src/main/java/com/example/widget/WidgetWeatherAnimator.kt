@@ -177,6 +177,7 @@ object WidgetWeatherAnimator {
             val generatedSuccess = runCatching {
                 for (i in 0 until FRAME_COUNT) {
                     val progress = LightweightAnimationEngine.discreteFrameProgress(i, FRAME_COUNT)
+                    val renderStartNs = System.nanoTime()
                     val frameBmp = when (preset) {
                         WidgetPresetStyle.HEX_GLASS_5X2 -> HexHudWidgetRenderer.renderAnimatedWeatherOverlayBitmap(
                             context = appContext,
@@ -256,6 +257,8 @@ object WidgetWeatherAnimator {
                             loopProgress = progress
                         )
                     }
+                    val renderElapsedMs = ((System.nanoTime() - renderStartNs) / 1_000_000L).coerceAtLeast(0L)
+                    WidgetPerfLogger.recordBitmapRender("ANIM_${preset.name}", renderElapsedMs)
                     val outFile = File(tempDir, frameFileName(i))
                     val tmpFile = File(tempDir, "tmp_${frameFileName(i)}")
                     try {
@@ -346,12 +349,15 @@ object WidgetWeatherAnimator {
         packages.add("com.transsion.XOSLauncher")
         packages.add("com.android.launcher")
 
+        var grantCount = 0
         for (pkg in packages) {
             for (uri in uris) {
+                grantCount++
                 runCatching {
                     context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
         }
+        WidgetPerfLogger.recordUriGrants(grantCount)
     }
 }

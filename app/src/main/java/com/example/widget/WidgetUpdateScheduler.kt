@@ -55,10 +55,12 @@ object WidgetUpdateScheduler {
         forceWeatherRefresh: Boolean = false,
         allowNetworkWeatherFetch: Boolean = forceWeatherRefresh,
         preloadedState: HudTelemetryState? = null,
-        @Suppress("UNUSED_PARAMETER") reason: String = ""
+        reason: String = ""
     ) {
         val appCtx = context.applicationContext
         requestCount.incrementAndGet()
+        WidgetPerfLogger.init(appCtx)
+        WidgetPerfLogger.recordUpdateRequest(reason.ifBlank { "update" })
         synchronized(stateLock) {
             if (pendingFullUpdate) {
                 coalescedCount.incrementAndGet()
@@ -76,10 +78,12 @@ object WidgetUpdateScheduler {
 
     fun requestClockSync(
         context: Context,
-        @Suppress("UNUSED_PARAMETER") reason: String = ""
+        reason: String = ""
     ) {
         val appCtx = context.applicationContext
         requestCount.incrementAndGet()
+        WidgetPerfLogger.init(appCtx)
+        WidgetPerfLogger.recordUpdateRequest(reason.ifBlank { "clock_sync" })
         synchronized(stateLock) {
             if (pendingClockOnly && !pendingFullUpdate) {
                 coalescedCount.incrementAndGet()
@@ -98,6 +102,8 @@ object WidgetUpdateScheduler {
     ) {
         val appCtx = context.applicationContext
         requestCount.incrementAndGet()
+        WidgetPerfLogger.init(appCtx)
+        WidgetPerfLogger.recordUpdateRequest("update_now")
         synchronized(stateLock) {
             pendingAppContext = appCtx
             pendingFullUpdate = true
@@ -115,6 +121,8 @@ object WidgetUpdateScheduler {
     suspend fun requestClockSyncNow(context: Context) {
         val appCtx = context.applicationContext
         requestCount.incrementAndGet()
+        WidgetPerfLogger.init(appCtx)
+        WidgetPerfLogger.recordUpdateRequest("clock_sync_now")
         synchronized(stateLock) {
             pendingAppContext = appCtx
             pendingClockOnly = true
@@ -187,6 +195,7 @@ object WidgetUpdateScheduler {
                 WidgetCoordinator.syncAllClocks(appCtx)
             }
         }
+        WidgetPerfLogger.maybeFlush()
     }
 
     data class SchedulerStats(

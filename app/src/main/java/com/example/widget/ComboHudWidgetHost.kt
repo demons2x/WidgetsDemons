@@ -515,7 +515,8 @@ internal class ComboHudWidgetHost(
         clockFlipProgress: Float,
         suppressOuterGlass: Boolean = false
     ): Bitmap = HonorGlassMode.withOuterGlassSuppressed(suppressOuterGlass) {
-        when (preset) {
+        val renderStartNs = System.nanoTime()
+        val bitmap = when (preset) {
             WidgetPresetStyle.HEX_GLASS_5X2 -> HexHudWidgetRenderer.renderBitmap(
                 context = context,
                 state = state,
@@ -605,6 +606,10 @@ internal class ComboHudWidgetHost(
                 clockFlipProgress = clockFlipProgress
             )
         }
+        val renderElapsedMs = ((System.nanoTime() - renderStartNs) / 1_000_000L).coerceAtLeast(0L)
+        WidgetPerfLogger.init(context)
+        WidgetPerfLogger.recordBitmapRender(preset.name, renderElapsedMs)
+        bitmap
     }
 
     private fun renderHighResWidgetUri(
