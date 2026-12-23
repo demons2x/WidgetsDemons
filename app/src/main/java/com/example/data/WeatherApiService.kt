@@ -206,8 +206,8 @@ data class WeatherResult(
 object WeatherServiceClient {
 
     // MET Norway and OSM Nominatim both require an explicit identifying User-Agent header.
-    private const val APP_USER_AGENT =
-        "HUDWidgetAndroid/1.0 (https://github.com/hud-widget/android; support@hudwidget.app)"
+    internal const val APP_USER_AGENT =
+        "HUDWidgetAndroid/1.0 (https://github.com/demons2x/WidgetsDemons)"
 
     @Volatile
     private var cacheDirRef: File? = null

@@ -205,6 +205,37 @@ internal class ComboHudWidgetHost(
         }
     }
 
+    internal fun triggerRefreshFromInternalReceiver(
+        context: Context,
+        goAsyncBlock: () -> android.content.BroadcastReceiver.PendingResult?
+    ) {
+        val appCtx = context.applicationContext
+        ClockSyncManager.ensureRegistered(appCtx)
+        val manager = AppWidgetManager.getInstance(appCtx)
+        val ids = manager.getAppWidgetIds(ComponentName(appCtx, providerClass))
+        if (ids.isEmpty()) return
+        if (!isManualRefreshInFlight.compareAndSet(false, true)) return
+        val pendingResult = goAsyncBlock()
+        scope.launch {
+            try {
+                performUpdate(
+                    context = appCtx,
+                    appWidgetManager = manager,
+                    appWidgetIds = ids,
+                    forceWeatherRefresh = true,
+                    forceRender = true,
+                    allowNetworkWeatherFetch = true,
+                    showLoadingStateFirst = true,
+                    isClockOnly = false
+                )
+            } catch (_: Throwable) {
+            } finally {
+                isManualRefreshInFlight.set(false)
+                pendingResult?.finish()
+            }
+        }
+    }
+
     fun handleReceive(
         context: Context,
         intent: Intent,
@@ -214,29 +245,8 @@ internal class ComboHudWidgetHost(
         val action = intent.action ?: return
         val appCtx = context.applicationContext
         if (action == actionRefresh) {
-            val manager = AppWidgetManager.getInstance(appCtx)
-            val ids = manager.getAppWidgetIds(ComponentName(appCtx, providerClass))
-            if (ids.isEmpty()) return
-            if (!isManualRefreshInFlight.compareAndSet(false, true)) return
-            val pendingResult = goAsyncBlock()
-            scope.launch {
-                try {
-                    performUpdate(
-                        context = appCtx,
-                        appWidgetManager = manager,
-                        appWidgetIds = ids,
-                        forceWeatherRefresh = true,
-                        forceRender = true,
-                        allowNetworkWeatherFetch = true,
-                        showLoadingStateFirst = true,
-                        isClockOnly = false
-                    )
-                } catch (_: Throwable) {
-                } finally {
-                    isManualRefreshInFlight.set(false)
-                    pendingResult.finish()
-                }
-            }
+            // R5: Reject custom refresh actions delivered to the exported widget provider.
+            // Legitimate launcher taps are routed through non-exported WidgetRefreshReceiver.
             return
         }
 
@@ -495,9 +505,11 @@ internal class ComboHudWidgetHost(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val refreshIntent = Intent(appContext, providerClass).apply {
-            action = actionRefresh
-        }
+        val refreshIntent = WidgetRefreshReceiver.createRefreshIntent(
+            context = appContext,
+            providerClass = providerClass,
+            actionTag = actionRefresh
+        )
         val refreshPending = PendingIntent.getBroadcast(
             appContext,
             requestCodeRefresh,

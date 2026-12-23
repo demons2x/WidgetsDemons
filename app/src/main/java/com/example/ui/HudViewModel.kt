@@ -74,6 +74,7 @@ data class HudDashboardUiState(
     val isDownloadingAppUpdate: Boolean = false,
     val appUpdateDownloadProgress: Int = 0,
     val downloadedUpdateApkPath: String? = null,
+    val downloadedUpdateApkSha256: String? = null,
     val honorLauncherGlass: Boolean = false,
     val isHonorDevice: Boolean = false,
     val weatherApiKeyStatus: WeatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
@@ -1007,6 +1008,7 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                 githubUpdateRepo = repo,
                 appUpdateResult = null,
                 downloadedUpdateApkPath = null,
+                downloadedUpdateApkSha256 = null,
                 appUpdateDownloadProgress = 0
             )
         }
@@ -1139,6 +1141,7 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                     isCheckingAppUpdate = true,
                     appUpdateResult = null,
                     downloadedUpdateApkPath = null,
+                    downloadedUpdateApkSha256 = null,
                     appUpdateDownloadProgress = 0
                 )
             }
@@ -1160,6 +1163,7 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadAndInstallAppUpdate(apkUrl: String) {
         if (_uiState.value.isDownloadingAppUpdate) return
+        val expectedSha256 = (_uiState.value.appUpdateResult as? AppUpdateCheckResult.UpdateAvailable)?.apkSha256
         apkDownloadJob?.cancel()
         apkDownloadJob = viewModelScope.launch {
             _uiState.update {
@@ -1167,13 +1171,15 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                     isDownloadingAppUpdate = true,
                     appUpdateDownloadProgress = 0,
                     downloadedUpdateApkPath = null,
+                    downloadedUpdateApkSha256 = null,
                     statusMessage = "Đang tải tệp APK cập nhật..."
                 )
             }
             val downloadResult = withContext(Dispatchers.IO) {
                 AppUpdateChecker.downloadApkToCache(
                     context = getApplication(),
-                    apkUrl = apkUrl
+                    apkUrl = apkUrl,
+                    expectedSha256 = expectedSha256
                 ) { pct ->
                     _uiState.update { current ->
                         if (current.appUpdateDownloadProgress == pct) current
@@ -1187,16 +1193,19 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             isDownloadingAppUpdate = false,
                             appUpdateDownloadProgress = 100,
-                            downloadedUpdateApkPath = apkFile.absolutePath
+                            downloadedUpdateApkPath = apkFile.absolutePath,
+                            downloadedUpdateApkSha256 = expectedSha256
                         )
                     }
-                    launchDownloadedApkFile(apkFile)
+                    launchDownloadedApkFile(apkFile, expectedSha256)
                 },
                 onFailure = { error ->
                     _uiState.update {
                         it.copy(
                             isDownloadingAppUpdate = false,
                             appUpdateDownloadProgress = 0,
+                            downloadedUpdateApkPath = null,
+                            downloadedUpdateApkSha256 = null,
                             statusMessage = "Không tải được APK: ${error.localizedMessage ?: "lỗi mạng"}"
                         )
                     }
@@ -1206,12 +1215,13 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun installDownloadedApk() {
-        val path = _uiState.value.downloadedUpdateApkPath ?: return
-        launchDownloadedApkFile(File(path))
+        val state = _uiState.value
+        val path = state.downloadedUpdateApkPath ?: return
+        launchDownloadedApkFile(File(path), state.downloadedUpdateApkSha256)
     }
 
-    private fun launchDownloadedApkFile(apkFile: File) {
-        when (val result = AppUpdateChecker.launchApkInstaller(getApplication(), apkFile)) {
+    private fun launchDownloadedApkFile(apkFile: File, expectedSha256: String?) {
+        when (val result = AppUpdateChecker.launchApkInstaller(getApplication(), apkFile, expectedSha256)) {
             ApkInstallLaunchResult.Launched -> {
                 _uiState.update {
                     it.copy(statusMessage = "Đang mở trình cài đặt cập nhật APK...")
@@ -1226,7 +1236,11 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
             }
             is ApkInstallLaunchResult.Failed -> {
                 _uiState.update {
-                    it.copy(statusMessage = result.reason)
+                    it.copy(
+                        downloadedUpdateApkPath = if (apkFile.exists()) it.downloadedUpdateApkPath else null,
+                        downloadedUpdateApkSha256 = if (apkFile.exists()) it.downloadedUpdateApkSha256 else null,
+                        statusMessage = result.reason
+                    )
                 }
             }
         }

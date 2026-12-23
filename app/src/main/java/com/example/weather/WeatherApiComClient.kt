@@ -9,7 +9,6 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import okhttp3.Cache
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
@@ -178,19 +177,39 @@ object WeatherApiComClient {
         "REPLACE_ME"
     )
 
-    @Volatile
-    private var cacheDirRef: File? = null
+    internal const val LEGACY_CACHE_DIR_NAME = "weather_api_http_cache"
 
+    @Volatile
+    private var legacyCachePurged: Boolean = false
+
+    /**
+     * WeatherAPI.com authenticates via a URL query parameter (`?key=...`), so OkHttp disk
+     * caching is intentionally disabled to prevent persisting the API key in plain text.
+     * Calling this removes any legacy cache directory left by older builds.
+     * In-app weather caching in WeatherFusionEngine and HudPreferencesRepository stays active.
+     */
     @Synchronized
     fun initCache(context: Context) {
-        if (cacheDirRef == null) {
-            cacheDirRef = File(context.applicationContext.cacheDir, "weather_api_http_cache")
-        }
+        purgeLegacyHttpCache(context)
     }
 
-    internal fun isCacheInitialized(): Boolean = cacheDirRef != null
+    @Synchronized
+    fun purgeLegacyHttpCache(context: Context): Boolean {
+        val dir = File(context.applicationContext.cacheDir, LEGACY_CACHE_DIR_NAME)
+        val removed = if (dir.exists()) {
+            runCatching { dir.deleteRecursively() }.getOrDefault(false)
+        } else {
+            true
+        }
+        legacyCachePurged = removed
+        return removed
+    }
 
-    internal fun cacheDirPathForTests(): String? = cacheDirRef?.absolutePath
+    internal fun isCacheInitialized(): Boolean = legacyCachePurged
+
+    internal fun hasHttpCache(): Boolean = okHttpClient.cache != null
+
+    internal fun cacheDirPathForTests(): String? = null
 
     private val moshi: Moshi by lazy {
         Moshi.Builder()
@@ -199,13 +218,10 @@ object WeatherApiComClient {
     }
 
     private val okHttpClient: OkHttpClient by lazy {
-        val builder = OkHttpClient.Builder()
+        OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
-        cacheDirRef?.let { dir ->
-            runCatching { builder.cache(Cache(dir, 2L * 1024L * 1024L)) }
-        }
-        builder.build()
+            .build()
     }
 
     private val api: WeatherApiComForecastApi by lazy {

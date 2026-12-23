@@ -90,13 +90,26 @@ abstract class BasePresetWidgetProvider(
         super.onReceive(context, intent)
         val appCtx = context.applicationContext
         ClockSyncManager.ensureRegistered(appCtx)
-        val action = intent.action ?: return
-        if (action == SystemHudWidgetProvider.ACTION_REFRESH) {
+        // R5: Custom refresh actions are intentionally ignored on the exported provider.
+        // Legitimate widget taps are delivered through non-exported WidgetRefreshReceiver.
+    }
+
+    companion object {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        internal fun triggerRefreshFromInternalReceiver(
+            context: Context,
+            providerClass: Class<out AppWidgetProvider>,
+            preset: WidgetPresetStyle,
+            goAsyncBlock: () -> android.content.BroadcastReceiver.PendingResult?
+        ) {
+            val appCtx = context.applicationContext
+            ClockSyncManager.ensureRegistered(appCtx)
             val ids = AppWidgetManager.getInstance(appCtx)
-                .getAppWidgetIds(ComponentName(appCtx, this::class.java))
+                .getAppWidgetIds(ComponentName(appCtx, providerClass))
             if (ids.isEmpty()) return
 
-            val pending = goAsync()
+            val pending = goAsyncBlock()
             scope.launch {
                 try {
                     val repo = HudPreferencesRepository(appCtx)
@@ -106,21 +119,17 @@ abstract class BasePresetWidgetProvider(
                     )
                     WidgetCoordinator.updatePresetProvider(
                         context = appCtx,
-                        providerClass = this@BasePresetWidgetProvider::class.java,
+                        providerClass = providerClass,
                         preset = preset,
                         preloadedState = state,
                         forceRender = true
                     )
                 } catch (_: Throwable) {
                 } finally {
-                    pending.finish()
+                    pending?.finish()
                 }
             }
         }
-    }
-
-    companion object {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 }
 

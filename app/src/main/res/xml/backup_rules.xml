@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="weather_api_key_private.xml" />
+    <exclude domain="file" path="datastore/hud_widget_prefs.preferences_pb" />
 </full-backup-content>

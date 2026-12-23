@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="weather_api_key_private.xml" />
+        <exclude domain="file" path="datastore/hud_widget_prefs.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="weather_api_key_private.xml" />
+        <exclude domain="file" path="datastore/hud_widget_prefs.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

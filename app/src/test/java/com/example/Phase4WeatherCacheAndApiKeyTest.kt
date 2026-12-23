@@ -130,19 +130,17 @@ class Phase4WeatherCacheAndApiKeyTest {
 
     @Test
     fun v5_hudApplicationOnCreate_initializesAllThreeWeatherHttpCaches() {
-        val app = ApplicationProvider.getApplicationContext<Context>()
         assertTrue("MET Norway HTTP cache should be initialized", WeatherServiceClient.isCacheInitialized())
-        assertTrue("WeatherAPI.com HTTP cache should be initialized", WeatherApiComClient.isCacheInitialized())
+        assertTrue("WeatherAPI.com legacy HTTP cache purge should run on startup", WeatherApiComClient.isCacheInitialized())
+        assertFalse("WeatherAPI.com must NOT keep an OkHttp disk cache", WeatherApiComClient.hasHttpCache())
+        assertEquals(null, WeatherApiComClient.cacheDirPathForTests())
         assertTrue("Open-Meteo HTTP cache should be initialized", OpenMeteoWeatherClient.isCacheInitialized())
 
         val metDir = File(WeatherServiceClient.cacheDirPathForTests()!!)
-        val wapiDir = File(WeatherApiComClient.cacheDirPathForTests()!!)
         val omDir = File(OpenMeteoWeatherClient.cacheDirPathForTests()!!)
         assertEquals("met_http_cache", metDir.name)
-        assertEquals("weather_api_http_cache", wapiDir.name)
         assertEquals("open_meteo_http_cache", omDir.name)
         assertNotNull(metDir.parentFile)
-        assertEquals(metDir.parentFile?.canonicalPath, wapiDir.parentFile?.canonicalPath)
         assertEquals(metDir.parentFile?.canonicalPath, omDir.parentFile?.canonicalPath)
     }
 

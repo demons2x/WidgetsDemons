@@ -19,7 +19,7 @@ android {
     val githubRepoFromEnv = (project.findProperty("githubUpdateRepo") as String?)
         ?.takeIf { it.isNotBlank() }
         ?: System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() }
-        ?: "demons2x/Demons-Widget"
+        ?: "demons2x/WidgetsDemons"
     val sanitizedGithubRepo = githubRepoFromEnv.replace("\"", "").trim()
     val githubRunNumber = (project.findProperty("githubBuildNumber") as String?)?.toIntOrNull()
         ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()

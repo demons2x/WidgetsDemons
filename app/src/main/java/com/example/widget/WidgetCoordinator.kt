@@ -380,9 +380,11 @@ object WidgetCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val refreshIntent = Intent(appContext, providerClass).apply {
-            action = SystemHudWidgetProvider.ACTION_REFRESH
-        }
+        val refreshIntent = WidgetRefreshReceiver.createRefreshIntent(
+            context = appContext,
+            providerClass = providerClass,
+            actionTag = SystemHudWidgetProvider.ACTION_REFRESH
+        )
         val refreshPending = PendingIntent.getBroadcast(
             appContext,
             8200 + preset.ordinal,
