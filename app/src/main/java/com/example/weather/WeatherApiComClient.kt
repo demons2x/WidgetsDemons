@@ -8,7 +8,6 @@ import com.example.model.WeatherDataSource
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
@@ -212,9 +211,7 @@ object WeatherApiComClient {
     internal fun cacheDirPathForTests(): String? = null
 
     private val moshi: Moshi by lazy {
-        Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
+        Moshi.Builder().build()
     }
 
     private val okHttpClient: OkHttpClient by lazy {

@@ -12,7 +12,6 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import retrofit2.HttpException
@@ -84,9 +83,7 @@ sealed interface ApkInstallLaunchResult {
 object AppUpdateChecker {
 
     private val moshi: Moshi by lazy {
-        Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
+        Moshi.Builder().build()
     }
 
     private val okHttpClient: OkHttpClient by lazy {

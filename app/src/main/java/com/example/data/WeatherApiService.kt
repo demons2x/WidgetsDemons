@@ -9,7 +9,6 @@ import com.example.model.WeatherDataSource
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -224,9 +223,7 @@ object WeatherServiceClient {
     internal fun cacheDirPathForTests(): String? = cacheDirRef?.absolutePath
 
     private val moshi: Moshi by lazy {
-        Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
-            .build()
+        Moshi.Builder().build()
     }
 
     private val userAgentInterceptor = Interceptor { chain ->

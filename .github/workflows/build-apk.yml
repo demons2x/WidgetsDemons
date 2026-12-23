@@ -77,6 +77,15 @@ jobs:
             echo "sdkmanager not found under $SDK_ROOT"
           fi
 
+      - name: Run unit tests
+        run: |
+          ./gradlew testDebugUnitTest \
+            --no-daemon \
+            --no-configuration-cache \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.workers.max=2
+
       - name: Build Release APK
         env:
           KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
