@@ -128,6 +128,7 @@ class HudApplication : Application() {
         SystemMonitorEngine.getInstance(this).start()
         appScope.launch {
             runCatching {
+                com.example.widget.WidgetUriPermissions.cleanupLegacyWeatherAnimCache(this@HudApplication)
                 HudFonts.load(this@HudApplication)
                 val settings = HudPreferencesRepository(this@HudApplication).getSettings()
                 HudBackgroundSyncWorker.scheduleOrCancel(this@HudApplication, settings.autoRefreshIntervalMinutes)

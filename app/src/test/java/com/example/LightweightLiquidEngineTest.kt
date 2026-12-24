@@ -10,7 +10,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import androidx.test.core.app.ApplicationProvider
 import com.example.graphics.ConditionalRenderingEngine
-import com.example.graphics.LightweightAnimationEngine
 import com.example.graphics.MemoryManagementEngine
 import com.example.graphics.PreRenderedAssetEngine
 import com.example.graphics.StaticGlassRenderer
@@ -44,7 +43,6 @@ class LightweightLiquidEngineTest {
         context = ApplicationProvider.getApplicationContext()
         MemoryManagementEngine.resetStatsForTests()
         ConditionalRenderingEngine.resetForTests()
-        LightweightAnimationEngine.resetForTests()
         PreRenderedAssetEngine.resetStatsForTests()
         StaticGlassRenderer.resetCacheStatsForTests()
     }
@@ -216,112 +214,6 @@ class LightweightLiquidEngineTest {
                 "skipped_unchanged=${stats.renderSkippedUnchangedCount}, " +
                 "skipped_invisible=${stats.renderSkippedInvisibleCount}, " +
                 "diffs=${stats.fieldDiffsComputed}, changed_fields=${stats.totalChangedFieldsProcessed}"
-        )
-    }
-
-    @Test
-    fun `module D enforces 15 FPS decorative, 15-24 lightweight, 30 max cap, and lifecycle plus reduced motion gating`() {
-        val decorativeMs = LightweightAnimationEngine.resolveIntervalMs(
-            LightweightAnimationEngine.AnimationMode.DECORATIVE
-        )
-        assertEquals(15, LightweightAnimationEngine.AnimationMode.DECORATIVE.targetFps)
-        val decorativeFps = 1000.0 / decorativeMs.toDouble()
-        assertTrue("Decorative FPS $decorativeFps should be ~15", decorativeFps in 14.5..15.5)
-
-        val lightweightMs = LightweightAnimationEngine.resolveIntervalMs(
-            LightweightAnimationEngine.AnimationMode.NORMAL_LIGHTWEIGHT
-        )
-        val lightweightFps = 1000.0 / lightweightMs.toDouble()
-        assertTrue("Lightweight FPS $lightweightFps should be inside 15..24", lightweightFps in 15.0..24.0)
-
-        val smoothMaxMs = LightweightAnimationEngine.resolveIntervalMs(
-            LightweightAnimationEngine.AnimationMode.SMOOTH_MAX
-        )
-        assertTrue(smoothMaxMs >= LightweightAnimationEngine.HARD_MIN_INTERVAL_MS)
-        assertTrue((1000.0 / smoothMaxMs.toDouble()) <= LightweightAnimationEngine.HARD_MAX_FPS)
-
-        // Frame pacing blocks bursts below minimum interval
-        assertTrue(
-            LightweightAnimationEngine.shouldAdvanceFrame(
-                "anim1",
-                1000L,
-                LightweightAnimationEngine.AnimationMode.DECORATIVE
-            )
-        )
-        assertFalse(
-            LightweightAnimationEngine.shouldAdvanceFrame(
-                "anim1",
-                1016L,
-                LightweightAnimationEngine.AnimationMode.DECORATIVE
-            )
-        )
-        assertTrue(
-            LightweightAnimationEngine.shouldAdvanceFrame(
-                "anim1",
-                1068L,
-                LightweightAnimationEngine.AnimationMode.DECORATIVE
-            )
-        )
-
-        // Invisible surface pauses animation immediately
-        assertFalse(
-            LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = false
-            )
-        )
-        // Screen off suppresses animation
-        assertFalse(
-            LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = true,
-                isScreenInteractive = false
-            )
-        )
-        // Power save mode suppresses animation
-        assertFalse(
-            LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = true,
-                isPowerSaveMode = true
-            )
-        )
-        // Reduced motion accessibility setting suppresses animation
-        assertFalse(
-            LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = true,
-                isReducedMotion = true
-            )
-        )
-        // Allowed under healthy foreground conditions
-        assertTrue(
-            LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = true,
-                isReducedMotion = false,
-                isPowerSaveMode = false,
-                batteryPercent = 80
-            )
-        )
-
-        val animStats = LightweightAnimationEngine.stats()
-        assertEquals(2L, animStats.framesEmitted)
-        assertEquals(1L, animStats.framesThrottled)
-        assertEquals(1, animStats.pausedByLifecycleCount)
-        assertEquals(1, animStats.pausedByReducedMotionCount)
-        assertEquals(0f, LightweightAnimationEngine.discreteFrameProgress(0, 12), 0.0001f)
-        assertEquals(0.5f, LightweightAnimationEngine.discreteFrameProgress(6, 12), 0.0001f)
-        println(
-            "LWE_BENCHMARK_ANIM: decorative_ms=$decorativeMs, lightweight_ms=$lightweightMs, " +
-                "smooth_max_ms=$smoothMaxMs, emitted=${animStats.framesEmitted}, " +
-                "throttled=${animStats.framesThrottled}, paused_lifecycle=${animStats.pausedByLifecycleCount}, " +
-                "paused_reduced_motion=${animStats.pausedByReducedMotionCount}"
         )
     }
 

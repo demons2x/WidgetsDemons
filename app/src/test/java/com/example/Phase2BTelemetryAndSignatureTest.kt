@@ -19,7 +19,6 @@ import com.example.system.SystemHardwareDataSource
 import com.example.system.SystemMonitorEngine
 import com.example.system.ThermalApiResult
 import com.example.widget.ClockRedrawGuard
-import com.example.widget.WidgetAnimationPolicy
 import com.example.widget.WidgetUpdateScheduler
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -266,17 +265,6 @@ class Phase2BTelemetryAndSignatureTest {
         assertEquals(75, clockState.ramUsedPercent)
         assertEquals(40.5f, clockState.batteryTempC, 0.01f)
         assertEquals(50, clockState.storageUsedPercent)
-        assertFalse(
-            WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = clockState.batteryPercent,
-                isCharging = clockState.isCharging,
-                batteryTempC = clockState.batteryTempC
-            )
-        )
     }
 
     @Test
@@ -424,10 +412,7 @@ class Phase2BTelemetryAndSignatureTest {
             "showSeconds_toggle" to base.copy(customization = base.customization.copy(showSeconds = true)),
             "isWeatherLoading" to base.copy(isWeatherLoading = true),
             "ramTotalGb" to base.copy(ramTotalGb = 16.0f),
-            "storageTotalGb" to base.copy(storageTotalGb = 512.0f),
-            "enableWidgetWeatherAnimation" to base.copy(
-                customization = base.customization.copy(enableWidgetWeatherAnimation = true)
-            )
+            "storageTotalGb" to base.copy(storageTotalGb = 512.0f)
         )
         for ((label, changed) in visibleChanges) {
             val s = snapshot(changed)

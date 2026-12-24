@@ -194,7 +194,6 @@ class HudPreferencesRepository(
         val CUSTOM_SHOW_TEMP = booleanPreferencesKey("custom_show_temp")
         val CUSTOM_SHOW_RAM = booleanPreferencesKey("custom_show_ram")
         val CUSTOM_SHOW_STORAGE = booleanPreferencesKey("custom_show_storage")
-        val CUSTOM_ENABLE_WEATHER_ANIM = booleanPreferencesKey("custom_enable_weather_anim")
         val GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
     }
 
@@ -243,8 +242,7 @@ class HudPreferencesRepository(
             showBatteryTab = prefs[Keys.CUSTOM_SHOW_BATTERY] ?: true,
             showTempTab = prefs[Keys.CUSTOM_SHOW_TEMP] ?: true,
             showRamTab = prefs[Keys.CUSTOM_SHOW_RAM] ?: true,
-            showStorageTab = prefs[Keys.CUSTOM_SHOW_STORAGE] ?: true,
-            enableWidgetWeatherAnimation = prefs[Keys.CUSTOM_ENABLE_WEATHER_ANIM] ?: false
+            showStorageTab = prefs[Keys.CUSTOM_SHOW_STORAGE] ?: true
         )
 
         val cachedBundle = WeatherEngine.deserializeBundle(prefs[Keys.CACHED_WEATHER_BUNDLE_JSON])
@@ -388,7 +386,6 @@ class HudPreferencesRepository(
             prefs[Keys.CUSTOM_SHOW_TEMP] = config.showTempTab
             prefs[Keys.CUSTOM_SHOW_RAM] = config.showRamTab
             prefs[Keys.CUSTOM_SHOW_STORAGE] = config.showStorageTab
-            prefs[Keys.CUSTOM_ENABLE_WEATHER_ANIM] = config.enableWidgetWeatherAnimation
         }
     }
 

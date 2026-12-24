@@ -36,7 +36,7 @@ object PresetWidgetRenderer {
         preset: WidgetPresetStyle,
         widthPx: Int,
         heightPx: Int,
-        animTimeSec: Float = ((System.currentTimeMillis() % 60_000L) / 1000f)
+        animTimeSec: Float = 0f
     ): Bitmap {
         if (preset == WidgetPresetStyle.COMBO_5X2) {
             return HudWidgetRenderer.renderBitmap(
@@ -44,8 +44,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -55,8 +53,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -66,8 +62,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -77,8 +71,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -88,8 +80,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -99,8 +89,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -110,8 +98,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -121,8 +107,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -132,8 +116,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -143,8 +125,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -154,8 +134,6 @@ object PresetWidgetRenderer {
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                animTimeSec = animTimeSec,
-                includeWeatherInBase = true,
                 clockFlipProgress = 1f
             )
         }
@@ -165,13 +143,11 @@ object PresetWidgetRenderer {
         val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fonts = HudFonts.load(context)
-        val enableFx = state.customization.enableWidgetWeatherAnimation
         HtcWeatherAssets.ensureLoaded(context)
         HtcWeatherAssets.preloadForEffect(
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx,
             wmoCode = state.weatherCode
         )
 
@@ -182,7 +158,7 @@ object PresetWidgetRenderer {
             state = state,
             preset = preset,
             fonts = fonts,
-            animTimeSec = if (enableFx) animTimeSec else 0f
+            animTimeSec = 0f
         )
         return bitmap
     }
@@ -368,31 +344,19 @@ object PresetWidgetRenderer {
             )
         }
 
-        val includeWeatherEffects = state.customization.enableWidgetWeatherAnimation
         canvas.save()
         if (isSquare || outerPath == null) {
             canvas.clipRect(bounds)
         } else {
             canvas.clipPath(outerPath)
         }
-        WeatherAnimationEngine.drawAtmosphereBackdrop(
-            canvas = canvas,
-            bounds = bounds,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            animTimeSec = animTimeSec,
-            drawStaticPart = true,
-            drawAnimatedPart = false
-        )
 
         when (preset) {
             WidgetPresetStyle.HTC_FLIP -> drawHtcFlipContent(
                 canvas = canvas,
                 bounds = bounds,
                 state = state,
-                fonts = fonts,
-                animTimeSec = animTimeSec,
-                includeWeatherEffects = includeWeatherEffects
+                fonts = fonts
             )
             WidgetPresetStyle.COMBO_5X2,
             WidgetPresetStyle.HEX_GLASS_5X2,
@@ -416,9 +380,7 @@ object PresetWidgetRenderer {
         canvas: Canvas,
         bounds: RectF,
         state: HudTelemetryState,
-        fonts: HudFonts,
-        animTimeSec: Float,
-        includeWeatherEffects: Boolean
+        fonts: HudFonts
     ) {
         val pad = 34f * state.customization.spacingScale.coerceIn(0.85f, 1.15f)
         val inner = RectF(bounds.left + pad, bounds.top + pad, bounds.right - pad, bounds.bottom - pad)
@@ -431,47 +393,21 @@ object PresetWidgetRenderer {
         val x2 = x1 + tileW + colonGap
         val topY = inner.top
 
-        drawSingleFlipCard(canvas, RectF(x1, topY, x1 + tileW, topY + tileH), state.hourText.padStart(2, '0').take(2), fonts, state, animTimeSec)
+        drawSingleFlipCard(canvas, RectF(x1, topY, x1 + tileW, topY + tileH), state.hourText.padStart(2, '0').take(2), fonts, state, 0f)
         LiquidGlassEffects.drawLiquidGlassColonDot(canvas, x1 + tileW + colonGap * 0.5f, topY + tileH * 0.36f, 11f)
         LiquidGlassEffects.drawLiquidGlassColonDot(canvas, x1 + tileW + colonGap * 0.5f, topY + tileH * 0.64f, 11f)
-        drawSingleFlipCard(canvas, RectF(x2, topY, x2 + tileW, topY + tileH), state.minuteText.padStart(2, '0').take(2), fonts, state, animTimeSec)
+        drawSingleFlipCard(canvas, RectF(x2, topY, x2 + tileW, topY + tileH), state.minuteText.padStart(2, '0').take(2), fonts, state, 0f)
 
-        // Weather hero on right (atmosphere & particles clipped strictly to weatherZone under icon & text)
+        // Static weather hero on right
         if (state.customization.showWeatherSection) {
             val rightZoneLeft = x2 + tileW + 24f
-            if (includeWeatherEffects) {
-                val weatherZone = RectF(rightZoneLeft, inner.top, inner.right, inner.bottom)
-                val weatherClip = Path().apply {
-                    addRoundRect(weatherZone, 24f, 24f, Path.Direction.CW)
-                }
-                canvas.save()
-                canvas.clipPath(weatherClip)
-                WeatherAnimationEngine.drawAtmosphereBackdrop(
-                    canvas = canvas,
-                    bounds = weatherZone,
-                    effect = state.weatherEffect,
-                    isDay = state.isDay,
-                    animTimeSec = animTimeSec,
-                    drawStaticPart = false,
-                    drawAnimatedPart = true
-                )
-                WeatherAnimationEngine.drawWeatherParticlesOverlay(
-                    canvas = canvas,
-                    bounds = weatherZone,
-                    effect = state.weatherEffect,
-                    animTimeSec = animTimeSec
-                )
-                canvas.restore()
-            }
             WeatherAnimationEngine.drawWeatherScene(
                 canvas = canvas,
                 cx = rightZoneLeft + (inner.right - rightZoneLeft) * 0.34f,
                 cy = topY + tileH * 0.50f,
                 effect = state.weatherEffect,
                 isDay = state.isDay,
-                animTimeSec = animTimeSec,
                 scaleMultiplier = 1.62f,
-                drawEffects = includeWeatherEffects,
                 wmoCode = state.weatherCode
             )
 

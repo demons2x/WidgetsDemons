@@ -210,7 +210,7 @@ object HexHudWidgetRenderer {
         state: HudTelemetryState,
         widthPx: Int = 716,
         heightPx: Int = 292,
-        animTimeSec: Float = ((System.currentTimeMillis() % 60_000L) / 1000f),
+        animTimeSec: Float = 0f,
         includeWeatherInBase: Boolean = true,
         clockFlipProgress: Float = 1f
     ): Bitmap {
@@ -219,13 +219,11 @@ object HexHudWidgetRenderer {
         val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fonts = HudFonts.load(context)
-        val enableFx = state.customization.enableWidgetWeatherAnimation
         HtcWeatherAssets.ensureLoaded(context)
         HtcWeatherAssets.preloadForEffect(
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx && includeWeatherInBase,
             wmoCode = state.weatherCode
         )
         drawHud(
@@ -234,91 +232,15 @@ object HexHudWidgetRenderer {
             height = safeH.toFloat(),
             state = state,
             fonts = fonts,
-            animTimeSec = if (enableFx) animTimeSec else 0f,
+            animTimeSec = 0f,
             includeWeatherLayer = includeWeatherInBase,
             clockFlipProgress = clockFlipProgress,
-            includeWeatherEffects = enableFx
+            includeWeatherEffects = false
         )
         return bitmap
     }
 
-    @Synchronized
-    fun renderAnimatedWeatherOverlayBitmap(
-        context: Context,
-        state: HudTelemetryState,
-        widthPx: Int,
-        heightPx: Int,
-        loopProgress: Float
-    ): Bitmap {
-        val safeW = widthPx.coerceIn(320, 1280)
-        val safeH = heightPx.coerceIn(180, 540)
-        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val prevFilter = canvas.drawFilter
-        canvas.drawFilter = crispDrawFilter
-        val fonts = HudFonts.load(context)
-        HtcWeatherAssets.ensureLoaded(context)
-        HtcWeatherAssets.preloadForEffect(
-            context = context,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            wmoCode = state.weatherCode
-        )
 
-        val w = safeW.toFloat()
-        val h = safeH.toFloat()
-        val logicalW = computeLogicalWidth(w, h)
-        val layout = computeLayoutMetrics(logicalW, state)
-        val scale = min(w / logicalW, h / BASE_H)
-        val offsetX = (w - logicalW * scale) * 0.5f
-        val offsetY = (h - BASE_H * scale) * 0.5f
-
-        val m = computeWeatherReadoutMetrics(state, fonts, layout)
-        val sub = layout.subCardRect
-        tmpPath.reset()
-        tmpPath.addRoundRect(sub, 26f, 26f, Path.Direction.CW)
-        outerClipBounds.set(
-            sub.left,
-            sub.top,
-            (m.tempX - 2f).coerceAtLeast(sub.left + 160f),
-            sub.bottom
-        )
-
-        canvas.save()
-        canvas.translate(offsetX, offsetY)
-        canvas.scale(scale, scale)
-        canvas.clipPath(tmpPath)
-        if (state.customization.showWeatherSection) {
-            WeatherAnimationEngine.drawWidgetAnimatedWeatherLayer(
-                canvas = canvas,
-                bounds = outerClipBounds,
-                sceneCx = m.sceneCx,
-                sceneCy = m.sceneCy,
-                effect = state.weatherEffect,
-                isDay = state.isDay,
-                loopProgress = loopProgress,
-                scaleMultiplier = m.sceneScale,
-                context = context,
-                wmoCode = state.weatherCode
-            )
-        }
-        canvas.restore()
-        canvas.drawFilter = prevFilter
-        return bitmap
-    }
-
-    fun computeSceneBucket(
-        context: Context,
-        state: HudTelemetryState,
-        widthPx: Int = 550,
-        heightPx: Int = 240
-    ): Int {
-        val fonts = HudFonts.load(context)
-        val logicalW = computeLogicalWidth(widthPx.toFloat(), heightPx.toFloat())
-        val layout = computeLayoutMetrics(logicalW, state)
-        val m = computeWeatherReadoutMetrics(state, fonts, layout)
-        return (m.sceneCx / 4f).roundToInt() * 4
-    }
 
     @Synchronized
     fun drawHud(
@@ -330,7 +252,7 @@ object HexHudWidgetRenderer {
         animTimeSec: Float = 0f,
         includeWeatherLayer: Boolean = true,
         clockFlipProgress: Float = 1f,
-        includeWeatherEffects: Boolean = state.customization.enableWidgetWeatherAnimation
+        includeWeatherEffects: Boolean = false
     ) {
         val prevFilter = canvas.drawFilter
         canvas.drawFilter = crispDrawFilter
@@ -358,15 +280,6 @@ object HexHudWidgetRenderer {
         canvas.save()
         canvas.clipPath(chamberOutline)
         outerClipBounds.set(layout.frameLeft, layout.frameTop, layout.frameRight, layout.leftWingBot)
-        WeatherAnimationEngine.drawAtmosphereBackdrop(
-            canvas = canvas,
-            bounds = outerClipBounds,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            animTimeSec = 0f,
-            drawStaticPart = true,
-            drawAnimatedPart = false
-        )
         // 2. Flip Clock (or configured ClockStyle)
         drawFlipClock(canvas, layout, state, fonts, 0f, clockFlipProgress)
 
@@ -1004,7 +917,7 @@ object HexHudWidgetRenderer {
         fonts: HudFonts,
         animTimeSec: Float,
         includeWeatherScene: Boolean,
-        includeWeatherEffects: Boolean = state.customization.enableWidgetWeatherAnimation
+        includeWeatherEffects: Boolean = false
     ) {
         val sub = layout.subCardRect
         val subRadius = 26f
@@ -1026,24 +939,6 @@ object HexHudWidgetRenderer {
         )
 
         if (includeWeatherEffects) {
-            canvas.save()
-            canvas.clipPath(tmpPath)
-            WeatherAnimationEngine.drawAtmosphereBackdrop(
-                canvas = canvas,
-                bounds = sub,
-                effect = state.weatherEffect,
-                isDay = state.isDay,
-                animTimeSec = animTimeSec,
-                drawStaticPart = false,
-                drawAnimatedPart = true
-            )
-            WeatherAnimationEngine.drawWeatherParticlesOverlay(
-                canvas = canvas,
-                bounds = sub,
-                effect = state.weatherEffect,
-                animTimeSec = animTimeSec
-            )
-            canvas.restore()
         }
 
         val m = computeWeatherReadoutMetrics(state, fonts, layout)
@@ -1058,9 +953,7 @@ object HexHudWidgetRenderer {
                 cy = m.sceneCy,
                 effect = state.weatherEffect,
                 isDay = state.isDay,
-                animTimeSec = animTimeSec,
                 scaleMultiplier = m.sceneScale,
-                drawEffects = includeWeatherEffects,
                 wmoCode = state.weatherCode
             )
             canvas.restore()

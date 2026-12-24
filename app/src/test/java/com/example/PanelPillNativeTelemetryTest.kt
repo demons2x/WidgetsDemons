@@ -62,6 +62,15 @@ class PanelPillNativeTelemetryTest {
         PanelPillNativeTelemetry.clearAll()
         WidgetPerfLogger.resetForTests()
         DeviceTelemetryReader.resetCachesForTests()
+        clearFileProviderCache()
+    }
+
+    private fun clearFileProviderCache() {
+        runCatching {
+            val field = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as? MutableMap<*, *>)?.clear()
+        }
     }
 
     @After
@@ -89,7 +98,6 @@ class PanelPillNativeTelemetryTest {
         gregorianDateText: String = "T4, 24 THG 12",
         themeMode: AppThemeMode = AppThemeMode.DARK,
         customization: WidgetCustomizationConfig = WidgetCustomizationConfig(
-            enableWidgetWeatherAnimation = false,
             showBatteryTab = true,
             showTempTab = true,
             showRamTab = true,
@@ -196,7 +204,6 @@ class PanelPillNativeTelemetryTest {
             ramUsedPercent = 63,
             storageUsedPercent = 41,
             customization = WidgetCustomizationConfig(
-                enableWidgetWeatherAnimation = false,
                 widgetCornerRadiusDp = 36,
                 showBatteryTab = true,
                 showTempTab = true,

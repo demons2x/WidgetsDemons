@@ -29,10 +29,13 @@ class WidgetClockSyncReceiver : BroadcastReceiver() {
         val isBootOrReplace = action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
 
-        // Always keep SystemMonitorEngine ready on boot/replace
+        // Always keep SystemMonitorEngine ready on boot/replace and prune legacy frame caches
         if (isBootOrReplace) {
             ClockSyncManager.ensureRegistered(appCtx)
             SystemMonitorEngine.getInstance(appCtx).start()
+            scope.launch(Dispatchers.IO) {
+                WidgetUriPermissions.cleanupLegacyWeatherAnimCache(appCtx)
+            }
         }
 
         if (!WidgetScheduleManager.hasAnyInstalledWidgets(appCtx)) {

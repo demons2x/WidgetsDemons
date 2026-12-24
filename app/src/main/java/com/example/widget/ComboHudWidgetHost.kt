@@ -43,8 +43,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
- * Shared 5x2 Liquid Glass widget engine powering all 11 animated HUD widget providers
- * with supersampled FileProvider PNG rendering, 24-frame ViewFlipper weather animation,
+ * Shared 5x2 Liquid Glass widget engine powering all 11 HUD widget providers
+ * with supersampled FileProvider WebP rendering, static weather icon rendering,
  * zero flip-burst clock rendering, and same-minute duplicate redraw prevention.
  */
 internal class ComboHudWidgetHost(
@@ -70,7 +70,7 @@ internal class ComboHudWidgetHost(
     private var lastRenderedEpochMinute: Long = -1L
 
     @Volatile
-    private var lastBoundFlipperKey: String? = null
+    private var lastBoundLayoutKey: String? = null
 
     @Volatile
     private var lastBoundIdsKey: String? = null
@@ -99,7 +99,7 @@ internal class ComboHudWidgetHost(
     internal fun resetForTests() {
         lastRenderedSignature = null
         lastRenderedEpochMinute = -1L
-        lastBoundFlipperKey = null
+        lastBoundLayoutKey = null
         lastBoundIdsKey = null
         stateLoaderForTests = null
         onRenderThreadForTests = null
@@ -302,7 +302,7 @@ internal class ComboHudWidgetHost(
         ClockSyncManager.ensureRegistered(appCtx)
         lastRenderedSignature = null
         lastRenderedEpochMinute = -1L
-        lastBoundFlipperKey = null
+        lastBoundLayoutKey = null
         lastBoundIdsKey = null
         if (usesNativeTelemetry) {
             PanelPillNativeTelemetry.clearAll()
@@ -328,7 +328,7 @@ internal class ComboHudWidgetHost(
         val appCtx = context.applicationContext
         lastRenderedSignature = null
         lastRenderedEpochMinute = -1L
-        lastBoundFlipperKey = null
+        lastBoundLayoutKey = null
         lastBoundIdsKey = null
         if (usesNativeTelemetry) {
             PanelPillNativeTelemetry.clearAll()
@@ -439,12 +439,10 @@ internal class ComboHudWidgetHost(
             state = state,
             widthPx = renderW,
             heightPx = renderH,
-            includeWeatherInBase = true,
             clockFlipProgress = 1f
         )
         return RemoteViews(appContext.packageName, layoutResId).apply {
             setImageViewBitmap(R.id.hud_widget_image, bitmap)
-            setViewVisibility(R.id.hud_weather_flipper, View.GONE)
             if (usesNativeTelemetry) {
                 val safeAspect = targetAspect.coerceIn(1.55f, 2.95f)
                 val previewWidthDp = 360f
@@ -464,7 +462,6 @@ internal class ComboHudWidgetHost(
     fun buildRemoteViews(
         context: Context,
         state: HudTelemetryState,
-        cachedAnimUris: List<Uri>? = null,
         clockFlipProgress: Float = 1f,
         targetAspect: Float = 2.45f,
         renderedImageUri: Uri? = null,
@@ -473,20 +470,8 @@ internal class ComboHudWidgetHost(
         appWidgetId: Int? = null
     ): RemoteViews {
         val appContext = context.applicationContext
-        val animAllowed = WidgetAnimationPolicy.isDeviceAnimAllowed(appContext, state)
-        val animUris = if (animAllowed) {
-            cachedAnimUris ?: WidgetWeatherAnimator.getCachedFrameUrisIfReady(
-                appContext,
-                state,
-                targetAspect,
-                preset
-            )
-        } else {
-            null
-        }
         val honorActive = HonorGlassMode.isActive(appContext)
         val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
-        val useAnimatedFlipper = animUris != null && animUris.size == ANIM_FRAME_IDS.size
         val fallbackBitmap = if (renderedImageUri == null) {
             val (renderW, renderH) = resolveRenderSize(targetAspect)
             renderBaseBitmap(
@@ -494,7 +479,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = renderW,
                 heightPx = renderH,
-                includeWeatherInBase = !useAnimatedFlipper,
                 clockFlipProgress = clockFlipProgress,
                 suppressOuterGlass = honorActive
             )
@@ -564,14 +548,6 @@ internal class ComboHudWidgetHost(
             } else if (fallbackBitmap != null) {
                 setImageViewBitmap(R.id.hud_widget_image, fallbackBitmap)
             }
-            if (animUris != null && animUris.size == ANIM_FRAME_IDS.size) {
-                setViewVisibility(R.id.hud_weather_flipper, View.VISIBLE)
-                for (i in ANIM_FRAME_IDS.indices) {
-                    setImageViewUri(ANIM_FRAME_IDS[i], animUris[i])
-                }
-            } else {
-                setViewVisibility(R.id.hud_weather_flipper, View.GONE)
-            }
             setOnClickPendingIntent(R.id.widget_root, openAppPending)
             setOnClickPendingIntent(R.id.hud_open_app_strip, openAppPending)
             setOnClickPendingIntent(R.id.hud_clock_hotspot, clockPending)
@@ -610,7 +586,6 @@ internal class ComboHudWidgetHost(
         state: HudTelemetryState,
         widthPx: Int,
         heightPx: Int,
-        includeWeatherInBase: Boolean,
         clockFlipProgress: Float,
         suppressOuterGlass: Boolean = false
     ): Bitmap = HonorGlassMode.withOuterGlassSuppressed(suppressOuterGlass) {
@@ -622,7 +597,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.CAPSULE_GLASS_5X2 -> CapsuleHudWidgetRenderer.renderBitmap(
@@ -630,7 +604,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.SPLIT_GLASS_5X2 -> SplitHudWidgetRenderer.renderBitmap(
@@ -638,7 +611,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.S_CURVE_GLASS_5X2 -> SCurveHudWidgetRenderer.renderBitmap(
@@ -646,7 +618,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.RING_GRID_GLASS_5X2 -> RingGridHudWidgetRenderer.renderBitmap(
@@ -654,7 +625,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.BEVEL_GLASS_5X2 -> BevelHudWidgetRenderer.renderBitmap(
@@ -662,7 +632,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.CIRCUIT_ARCH_GLASS_5X2 -> CircuitArchHudWidgetRenderer.renderBitmap(
@@ -670,7 +639,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.TRIPLE_ORB_GLASS_5X2 -> OrbGlassHudWidgetRenderer.renderBitmap(
@@ -678,7 +646,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.BENTO_GLASS_5X2 -> BentoHudWidgetRenderer.renderBitmap(
@@ -686,7 +653,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
             WidgetPresetStyle.PANEL_PILL_GLASS_5X2 -> PanelPillHudWidgetRenderer.renderBitmap(
@@ -694,7 +660,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress,
                 drawTelemetryContent = !usesNativeTelemetry
             )
@@ -703,7 +668,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress
             )
         }
@@ -716,7 +680,6 @@ internal class ComboHudWidgetHost(
     private fun renderHighResWidgetUri(
         appContext: Context,
         state: HudTelemetryState,
-        includeWeatherInBase: Boolean,
         clockFlipProgress: Float,
         targetAspect: Float
     ): Uri? {
@@ -727,7 +690,6 @@ internal class ComboHudWidgetHost(
                 state = state,
                 widthPx = widthPx,
                 heightPx = heightPx,
-                includeWeatherInBase = includeWeatherInBase,
                 clockFlipProgress = clockFlipProgress,
                 suppressOuterGlass = HonorGlassMode.isActive(appContext)
             )
@@ -746,11 +708,13 @@ internal class ComboHudWidgetHost(
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
-            if (!encoded.success) return@runCatching null
+            if (!encoded.success) {
+                return@runCatching null
+            }
             com.example.graphics.PreRenderedAssetEngine.cleanupStaleWidgetFiles(dir, filePrefix, keepCount = 3)
             val authority = "${appContext.packageName}.widgetfileprovider"
             val uri = FileProvider.getUriForFile(appContext, authority, outFile)
-            WidgetWeatherAnimator.grantLauncherPermissions(appContext, listOf(uri))
+            WidgetUriPermissions.grantLauncherPermissions(appContext, listOf(uri))
             uri
         }.getOrNull()
     }
@@ -760,7 +724,6 @@ internal class ComboHudWidgetHost(
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
         state: HudTelemetryState,
-        animUris: List<Uri>?,
         clockFlipProgress: Float,
         targetAspect: Float,
         requireFullUpdate: Boolean,
@@ -768,14 +731,12 @@ internal class ComboHudWidgetHost(
     ) {
         val honorActive = HonorGlassMode.isActive(appContext)
         val currentIdsKey = appWidgetIds.joinToString(",")
-        val currentFlipperKey = buildFlipperKey(state, animUris, targetAspect, honorActive)
-        val useAnimatedFlipper = animUris != null && animUris.size == ANIM_FRAME_IDS.size
+        val currentLayoutKey = buildLayoutKey(state, targetAspect, honorActive)
         val highResUri = if (clockFlipProgress >= 0.99f) {
             withContext(Dispatchers.Default) {
                 renderHighResWidgetUri(
                     appContext = appContext,
                     state = state,
-                    includeWeatherInBase = !useAnimatedFlipper,
                     clockFlipProgress = clockFlipProgress,
                     targetAspect = targetAspect
                 )
@@ -785,8 +746,8 @@ internal class ComboHudWidgetHost(
         }
         val canPartialUpdate = !requireFullUpdate &&
             lastBoundIdsKey == currentIdsKey &&
-            lastBoundFlipperKey != null &&
-            lastBoundFlipperKey == currentFlipperKey
+            lastBoundLayoutKey != null &&
+            lastBoundLayoutKey == currentLayoutKey
 
         if (canPartialUpdate) {
             val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
@@ -800,7 +761,6 @@ internal class ComboHudWidgetHost(
                             state = state,
                             widthPx = renderW,
                             heightPx = renderH,
-                            includeWeatherInBase = !useAnimatedFlipper,
                             clockFlipProgress = clockFlipProgress,
                             suppressOuterGlass = honorActive
                         ).also { fallbackBitmap = it }
@@ -847,7 +807,6 @@ internal class ComboHudWidgetHost(
                                 state = state,
                                 widthPx = renderW,
                                 heightPx = renderH,
-                                includeWeatherInBase = !useAnimatedFlipper,
                                 clockFlipProgress = clockFlipProgress,
                                 suppressOuterGlass = honorActive
                             )
@@ -873,7 +832,6 @@ internal class ComboHudWidgetHost(
                     val views = buildRemoteViews(
                         context = appContext,
                         state = state,
-                        cachedAnimUris = animUris,
                         clockFlipProgress = clockFlipProgress,
                         targetAspect = targetAspect,
                         renderedImageUri = highResUri,
@@ -891,7 +849,6 @@ internal class ComboHudWidgetHost(
                 val views = buildRemoteViews(
                     context = appContext,
                     state = state,
-                    cachedAnimUris = animUris,
                     clockFlipProgress = clockFlipProgress,
                     targetAspect = targetAspect,
                     renderedImageUri = highResUri
@@ -904,7 +861,7 @@ internal class ComboHudWidgetHost(
                     }
                 }
             }
-            lastBoundFlipperKey = currentFlipperKey
+            lastBoundLayoutKey = currentLayoutKey
             lastBoundIdsKey = currentIdsKey
         }
     }
@@ -950,23 +907,12 @@ internal class ComboHudWidgetHost(
                         isWeatherLoading = true
                     )
                 }
-                val cachedLoadingUris = if (WidgetAnimationPolicy.isDeviceAnimAllowed(appContext, loadingState)) {
-                    WidgetWeatherAnimator.getCachedFrameUrisIfReady(
-                        appContext,
-                        loadingState,
-                        targetAspect,
-                        preset
-                    )
-                } else {
-                    null
-                }
                 updateMutex.withLock {
                     applyWidgetRender(
                         appContext = appContext,
                         appWidgetManager = appWidgetManager,
                         appWidgetIds = appWidgetIds,
                         state = loadingState,
-                        animUris = cachedLoadingUris,
                         clockFlipProgress = 1f,
                         targetAspect = targetAspect,
                         requireFullUpdate = requireFullUpdate,
@@ -1007,20 +953,6 @@ internal class ComboHudWidgetHost(
             }
         }
 
-        val animAllowed = WidgetAnimationPolicy.isDeviceAnimAllowed(appContext, state)
-        val (animUris, newlyGenerated) = when {
-            !animAllowed -> null to false
-            isClockOnly -> WidgetWeatherAnimator.getCachedFrameUrisIfReady(
-                appContext,
-                state,
-                targetAspect,
-                preset
-            ) to false
-            else -> withContext(Dispatchers.Default) {
-                WidgetWeatherAnimator.ensureFramesReady(appContext, state, targetAspect, preset)
-            }
-        }
-
         updateMutex.withLock {
             val nowMillis = System.currentTimeMillis()
             if (isClockOnly && ClockRedrawGuard.shouldSkipClockTick(
@@ -1041,14 +973,13 @@ internal class ComboHudWidgetHost(
             val snapshot = com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot.from(
                 state = state,
                 aspectRatio = targetAspect,
-                hasAnimOverlay = animUris != null,
                 honorGlassActive = honorActive
             )
             val sig = snapshot.toSignatureString(preset.name)
             val updateDecision = com.example.graphics.ConditionalRenderingEngine.evaluateSnapshotUpdate(
                 surfaceId = surfaceId,
                 snapshot = snapshot,
-                force = forceRender || newlyGenerated || requireFullUpdate || idsChanged
+                force = forceRender || requireFullUpdate || idsChanged
             )
             if (!updateDecision.shouldRender) {
                 lastRenderedEpochMinute = epochMinute
@@ -1067,7 +998,6 @@ internal class ComboHudWidgetHost(
             // and push ONLY changed native fields via partiallyUpdateAppWidget.
             val canTelemetryOnlyPartial = usesNativeTelemetry &&
                 !forceRender &&
-                !newlyGenerated &&
                 !requireFullUpdate &&
                 !idsChanged &&
                 lastRenderedSignature != null &&
@@ -1115,7 +1045,6 @@ internal class ComboHudWidgetHost(
                 appWidgetManager = appWidgetManager,
                 appWidgetIds = appWidgetIds,
                 state = settledState,
-                animUris = animUris,
                 clockFlipProgress = 1f,
                 targetAspect = targetAspect,
                 requireFullUpdate = requireFullUpdate,
@@ -1132,20 +1061,14 @@ internal class ComboHudWidgetHost(
         }
     }
 
-    private fun buildFlipperKey(
+    private fun buildLayoutKey(
         state: HudTelemetryState,
-        animUris: List<Uri>?,
         targetAspect: Float,
         honorGlassActive: Boolean
     ): String {
-        val uriTag = if (animUris != null && animUris.size == ANIM_FRAME_IDS.size) {
-            animUris.firstOrNull()?.toString().orEmpty()
-        } else {
-            "static"
-        }
         val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
         val wxIconNum = WeatherIcons.iconNumber(state.weatherCode, state.isDay)
-        return "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${state.customization.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp|$uriTag"
+        return "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${state.customization.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp"
     }
 
     private fun resolveTargetAspect(
@@ -1248,20 +1171,5 @@ internal class ComboHudWidgetHost(
 
     companion object {
         private const val HUD_RENDER_DIR = "hud_widget_render"
-
-        private val ANIM_FRAME_IDS = intArrayOf(
-            R.id.hud_anim_frame_0,
-            R.id.hud_anim_frame_1,
-            R.id.hud_anim_frame_2,
-            R.id.hud_anim_frame_3,
-            R.id.hud_anim_frame_4,
-            R.id.hud_anim_frame_5,
-            R.id.hud_anim_frame_6,
-            R.id.hud_anim_frame_7,
-            R.id.hud_anim_frame_8,
-            R.id.hud_anim_frame_9,
-            R.id.hud_anim_frame_10,
-            R.id.hud_anim_frame_11
-        )
     }
 }

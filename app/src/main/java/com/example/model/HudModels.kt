@@ -248,7 +248,6 @@ data class WidgetCustomizationConfig(
     val showSeconds: Boolean = false,
     val showLunarDate: Boolean = true,
     val showWeatherSection: Boolean = true,
-    val enableWidgetWeatherAnimation: Boolean = false,
     val showBatteryTab: Boolean = true,
     val showTempTab: Boolean = true,
     val showRamTab: Boolean = true,

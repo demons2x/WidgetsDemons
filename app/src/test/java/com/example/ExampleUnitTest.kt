@@ -622,26 +622,6 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun widgetWeatherAnimator_uses12SmoothFramesUnder7MbAndPreservesIconResolution() {
-        assertEquals(12, com.example.widget.WidgetWeatherAnimator.FRAME_COUNT)
-        val res1080p = com.example.widget.WidgetWeatherAnimator.resolveFrameResolutionForMetrics(
-            screenWidthPixels = 1080,
-            screenHeightPixels = 2400,
-            targetAspect = 2.45f
-        )
-        val decodedBytes = com.example.widget.WidgetWeatherAnimator.estimateDecodedMemoryBytes(
-            resolution = res1080p,
-            frameCount = com.example.widget.WidgetWeatherAnimator.FRAME_COUNT
-        )
-        assertTrue(decodedBytes <= com.example.widget.WidgetWeatherAnimator.MAX_DECODED_ANIM_BYTES)
-        // Keeps crisp icon resolution (>= 195px tall for 1080p screens)
-        assertTrue(res1080p.height >= 195)
-        // Weather icon stays at full native resolution (inSampleSize = 1), backdrop sheets downsampled 2x
-        assertEquals(1, com.example.weather.HtcWeatherAssets.sampleSizeForSprite(R.drawable.wx3d_icon_clear_day))
-        assertEquals(2, com.example.weather.HtcWeatherAssets.sampleSizeForSprite(R.drawable.fx_clouds_00))
-    }
-
-    @Test
     fun clockRedrawGuard_blocksDuplicateRedrawsWithinSameMinute() {
         val minuteBaseMs = 28_000_000L * 60_000L
         val lastEpoch = com.example.widget.ClockRedrawGuard.epochMinute(minuteBaseMs + 100L)
@@ -868,109 +848,6 @@ class ExampleUnitTest {
         assertFalse(com.example.data.AppUpdateChecker.isRemoteReleaseNewer("v2.0-b5", "2.0", lastSeenBuildSuffix = 5))
         assertFalse(com.example.data.AppUpdateChecker.isRemoteReleaseNewer("v2.0", "2.0"))
         assertFalse(com.example.data.AppUpdateChecker.isRemoteReleaseNewer("v1.9", "2.0"))
-    }
-
-    @Test
-    fun widgetAnimationPolicy_enforcesDefaultOffBatteryThermalAndScreenOffRules() {
-        // Default customization turns widget weather animation OFF
-        val defaultCustomization = com.example.model.WidgetCustomizationConfig()
-        assertFalse(defaultCustomization.enableWidgetWeatherAnimation)
-
-        // Healthy interactive device with animation enabled -> allowed
-        assertTrue(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 65,
-                isCharging = false,
-                batteryTempC = 33.5f,
-                thermalStatus = 0
-            )
-        )
-
-        // Suppressed when toggle is OFF or weather section hidden
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = false,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 90,
-                isCharging = true,
-                batteryTempC = 30.0f
-            )
-        )
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = false,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 90,
-                isCharging = true,
-                batteryTempC = 30.0f
-            )
-        )
-
-        // Suppressed on screen off, battery saver, <=15% non-charging, or >=40°C
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = false,
-                isPowerSaveMode = false,
-                batteryPercent = 80,
-                isCharging = false,
-                batteryTempC = 32.0f
-            )
-        )
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = true,
-                batteryPercent = 80,
-                isCharging = false,
-                batteryTempC = 32.0f
-            )
-        )
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 15,
-                isCharging = false,
-                batteryTempC = 32.0f
-            )
-        )
-        // Charging at 15% still permits animation if thermal/power-save are healthy
-        assertTrue(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 15,
-                isCharging = true,
-                batteryTempC = 32.0f
-            )
-        )
-        assertFalse(
-            com.example.widget.WidgetAnimationPolicy.shouldAnimateWidget(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isScreenInteractive = true,
-                isPowerSaveMode = false,
-                batteryPercent = 80,
-                isCharging = false,
-                batteryTempC = 40.0f
-            )
-        )
     }
 
     @Test

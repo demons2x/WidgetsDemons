@@ -104,7 +104,6 @@ fun WidgetGalleryScreen(
         hudState.weatherEffect,
         hudState.weatherCode,
         hudState.isDay,
-        hudState.customization.enableWidgetWeatherAnimation,
         hudState.customization.showWeatherSection
     ) {
         if (!hudState.customization.showWeatherSection) return@LaunchedEffect
@@ -113,7 +112,6 @@ fun WidgetGalleryScreen(
                 context = context,
                 effect = hudState.weatherEffect,
                 isDay = hudState.isDay,
-                includeAnimationFrames = hudState.customization.enableWidgetWeatherAnimation,
                 wmoCode = hudState.weatherCode
             )
         }
@@ -252,7 +250,6 @@ fun WidgetCustomizeScreen(
         hudState.weatherEffect,
         hudState.weatherCode,
         hudState.isDay,
-        hudState.customization.enableWidgetWeatherAnimation,
         hudState.customization.showWeatherSection
     ) {
         if (!hudState.customization.showWeatherSection) return@LaunchedEffect
@@ -261,7 +258,6 @@ fun WidgetCustomizeScreen(
                 context = context,
                 effect = hudState.weatherEffect,
                 isDay = hudState.isDay,
-                includeAnimationFrames = hudState.customization.enableWidgetWeatherAnimation,
                 wmoCode = hudState.weatherCode
             )
         }
@@ -683,7 +679,7 @@ private fun WidgetPresetLiveCanvas(
                         state = state,
                         preset = preset,
                         fonts = fonts,
-                        animTimeSec = if (state.customization.enableWidgetWeatherAnimation) 1.2f else 0f
+                        animTimeSec = 0f
                     )
                 }
             }

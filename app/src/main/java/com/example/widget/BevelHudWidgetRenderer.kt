@@ -164,7 +164,7 @@ object BevelHudWidgetRenderer {
         state: HudTelemetryState,
         widthPx: Int = 716,
         heightPx: Int = 292,
-        animTimeSec: Float = ((System.currentTimeMillis() % 60_000L) / 1000f),
+        animTimeSec: Float = 0f,
         includeWeatherInBase: Boolean = true,
         clockFlipProgress: Float = 1f
     ): Bitmap {
@@ -173,13 +173,11 @@ object BevelHudWidgetRenderer {
         val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fonts = HudFonts.load(context)
-        val enableFx = state.customization.enableWidgetWeatherAnimation
         HtcWeatherAssets.ensureLoaded(context)
         HtcWeatherAssets.preloadForEffect(
             context = context,
             effect = state.weatherEffect,
             isDay = state.isDay,
-            includeAnimationFrames = enableFx && includeWeatherInBase,
             wmoCode = state.weatherCode
         )
         drawHud(
@@ -188,80 +186,15 @@ object BevelHudWidgetRenderer {
             height = safeH.toFloat(),
             state = state,
             fonts = fonts,
-            animTimeSec = if (enableFx) animTimeSec else 0f,
+            animTimeSec = 0f,
             includeWeatherLayer = includeWeatherInBase,
             clockFlipProgress = clockFlipProgress,
-            includeWeatherEffects = enableFx
+            includeWeatherEffects = false
         )
         return bitmap
     }
 
-    @Synchronized
-    fun renderAnimatedWeatherOverlayBitmap(
-        context: Context,
-        state: HudTelemetryState,
-        widthPx: Int,
-        heightPx: Int,
-        loopProgress: Float
-    ): Bitmap {
-        val safeW = widthPx.coerceIn(320, 1280)
-        val safeH = heightPx.coerceIn(180, 540)
-        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val prevFilter = canvas.drawFilter
-        canvas.drawFilter = crispDrawFilter
-        HtcWeatherAssets.ensureLoaded(context)
-        HtcWeatherAssets.preloadForEffect(
-            context = context,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            wmoCode = state.weatherCode
-        )
 
-        val w = safeW.toFloat()
-        val h = safeH.toFloat()
-        val logicalW = computeLogicalWidth(w, h)
-        val layout = computeLayout(logicalW, state)
-        val scale = min(w / logicalW, h / BASE_H)
-        val offsetX = (w - logicalW * scale) * 0.5f
-        val offsetY = (h - BASE_H * scale) * 0.5f
-
-        if (layout.hasWeather) {
-            buildWeatherCardPath(layout, weatherCardPath)
-            canvas.save()
-            canvas.translate(offsetX, offsetY)
-            canvas.scale(scale, scale)
-            canvas.clipPath(weatherCardPath)
-            WeatherAnimationEngine.drawWidgetAnimatedWeatherLayer(
-                canvas = canvas,
-                bounds = layout.weatherRect,
-                sceneCx = layout.sceneCx,
-                sceneCy = layout.sceneCy,
-                effect = state.weatherEffect,
-                isDay = state.isDay,
-                loopProgress = loopProgress,
-                scaleMultiplier = layout.sceneScale,
-                context = context,
-                wmoCode = state.weatherCode
-            )
-            canvas.restore()
-        }
-        canvas.drawFilter = prevFilter
-        return bitmap
-    }
-
-    fun computeSceneBucket(
-        context: Context,
-        state: HudTelemetryState,
-        widthPx: Int = 550,
-        heightPx: Int = 240
-    ): Int {
-        val logicalW = computeLogicalWidth(widthPx.toFloat(), heightPx.toFloat())
-        val layout = computeLayout(logicalW, state)
-        return (layout.sceneCx / 4f).roundToInt() * 4 +
-            (if (layout.hasWeather) 1 else 0) +
-            (if (layout.hasBottomTabs) 2 else 0)
-    }
 
     @Synchronized
     fun drawHud(
@@ -273,7 +206,7 @@ object BevelHudWidgetRenderer {
         animTimeSec: Float = 0f,
         includeWeatherLayer: Boolean = true,
         clockFlipProgress: Float = 1f,
-        includeWeatherEffects: Boolean = state.customization.enableWidgetWeatherAnimation
+        includeWeatherEffects: Boolean = false
     ) {
         val prevFilter = canvas.drawFilter
         canvas.drawFilter = crispDrawFilter
@@ -312,15 +245,6 @@ object BevelHudWidgetRenderer {
         )
         canvas.save()
         canvas.clipPath(outerShellPath)
-        WeatherAnimationEngine.drawAtmosphereBackdrop(
-            canvas = canvas,
-            bounds = layout.outerBounds,
-            effect = state.weatherEffect,
-            isDay = state.isDay,
-            animTimeSec = animTimeSec,
-            drawStaticPart = true,
-            drawAnimatedPart = false
-        )
         drawOuterNotchHighlights(canvas, layout, state)
 
         // 2. Left diagonal-cut Clock Chamber
@@ -754,23 +678,6 @@ object BevelHudWidgetRenderer {
         canvas.save()
         canvas.clipPath(weatherCardPath)
         drawWeatherHalftoneCorners(canvas, layout, glass)
-        if (includeWeatherEffects && includeWeatherScene) {
-            WeatherAnimationEngine.drawAtmosphereBackdrop(
-                canvas = canvas,
-                bounds = card,
-                effect = state.weatherEffect,
-                isDay = state.isDay,
-                animTimeSec = animTimeSec,
-                drawStaticPart = false,
-                drawAnimatedPart = true
-            )
-            WeatherAnimationEngine.drawWeatherParticlesOverlay(
-                canvas = canvas,
-                bounds = card,
-                effect = state.weatherEffect,
-                animTimeSec = animTimeSec
-            )
-        }
         if (includeWeatherScene) {
             WeatherAnimationEngine.drawWeatherScene(
                 canvas = canvas,
@@ -778,9 +685,7 @@ object BevelHudWidgetRenderer {
                 cy = layout.sceneCy,
                 effect = state.weatherEffect,
                 isDay = state.isDay,
-                animTimeSec = animTimeSec,
                 scaleMultiplier = layout.sceneScale,
-                drawEffects = includeWeatherEffects,
                 wmoCode = state.weatherCode
             )
         }

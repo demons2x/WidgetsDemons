@@ -38,11 +38,13 @@ import com.example.widget.SCurveHudWidgetRenderer
 import com.example.widget.SplitHudWidgetRenderer
 import com.example.widget.SystemHudWidgetProvider
 import com.example.widget.WidgetScheduleManager
+import com.example.widget.WidgetUriPermissions
 import java.util.concurrent.Executors
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,10 +68,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun defaultPreferences_disableWidgetAnimationAndUse60MinuteSyncInterval() = runTest {
+    fun defaultPreferences_use60MinuteSyncInterval() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = HudPreferencesRepository(context).getSettings()
-        assertFalse(settings.customization.enableWidgetWeatherAnimation)
         assertEquals(60, settings.autoRefreshIntervalMinutes)
     }
 
@@ -115,7 +116,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun widgetRemoteViews_inflatesWithoutErrorAndHidesFlipperWhenAnimationDisabled() {
+    fun widgetRemoteViews_inflatesWithoutFlipperAndGeneratesNoAnimFrames() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val animDir = File(context.filesDir, "weather_anim")
         animDir.deleteRecursively()
@@ -128,8 +129,7 @@ class ExampleRobolectricTest {
             locationName = "Cần Thơ",
             currentTempC = 30,
             highTempC = 31,
-            lowTempC = 25,
-            customization = WidgetCustomizationConfig(enableWidgetWeatherAnimation = false)
+            lowTempC = 25
         )
         val bitmap = HudWidgetRenderer.renderBitmap(context, sampleState)
         assertTrue(
@@ -142,9 +142,40 @@ class ExampleRobolectricTest {
         val inflated = remoteViews.apply(context, hostParent)
         assertNotNull(inflated)
 
-        val flipper = inflated.findViewById<View>(R.id.hud_weather_flipper)
-        assertEquals(View.GONE, flipper.visibility)
+        val flipperId = context.resources.getIdentifier("hud_weather_flipper", "id", context.packageName)
+        assertEquals("hud_weather_flipper id must be removed", 0, flipperId)
+        assertFalse("Inflated widget must not contain any ViewFlipper", containsViewFlipper(inflated))
         assertFalse(animDir.exists() && (animDir.listFiles()?.isNotEmpty() == true))
+    }
+
+    private fun containsViewFlipper(view: View): Boolean {
+        if (view is android.widget.ViewFlipper) return true
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (containsViewFlipper(view.getChildAt(i))) return true
+            }
+        }
+        return false
+    }
+
+    @Test
+    fun cleanupLegacyWeatherAnimCache_deletesAnimFramesAndPreservesActiveWidgetBitmaps() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val legacyAnimFile = File(context.filesDir, "weather_anim/v39_test/f_00.webp").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+        val activeWidgetFile = File(context.filesDir, "hud_widget_render/active.webp").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5, 6, 7, 8))
+        }
+
+        val deleted = WidgetUriPermissions.cleanupLegacyWeatherAnimCache(context)
+        assertTrue(deleted)
+        assertFalse(legacyAnimFile.exists())
+        assertFalse(File(context.filesDir, "weather_anim").exists())
+        assertTrue(activeWidgetFile.exists())
+        activeWidgetFile.delete()
     }
 
     @Test
@@ -192,8 +223,7 @@ class ExampleRobolectricTest {
             currentTempC = 30,
             highTempC = 31,
             lowTempC = 25,
-            weatherUpdatedAtMillis = 1_764_819_000_000L,
-            customization = WidgetCustomizationConfig(enableWidgetWeatherAnimation = false)
+            weatherUpdatedAtMillis = 1_764_819_000_000L
         )
 
         val dispatchCount = AtomicInteger(0)
@@ -579,22 +609,20 @@ class ExampleRobolectricTest {
         HtcWeatherAssets.preloadForEffect(
             context = context,
             effect = WeatherEffectType.RAIN,
-            isDay = true,
-            includeAnimationFrames = false
+            isDay = true
         )
         assertEquals(0, HtcWeatherAssets.getDecodeAttemptCountForTests())
         assertTrue(HtcWeatherAssets.getMainThreadDecodeSkipCountForTests() > 0)
         assertEquals(0, HtcWeatherAssets.cachedCountForTests())
 
-        // 2. Background thread with includeAnimationFrames=false decodes only the 1 static weather icon
+        // 2. Background thread decodes only the 1 static weather icon
         val executor = Executors.newSingleThreadExecutor()
         try {
             executor.submit {
                 HtcWeatherAssets.preloadForEffect(
                     context = context,
                     effect = WeatherEffectType.RAIN,
-                    isDay = true,
-                    includeAnimationFrames = false
+                    isDay = true
                 )
             }.get()
             assertTrue(HtcWeatherAssets.isIconCached(WeatherEffectType.RAIN, isDay = true))
@@ -612,8 +640,7 @@ class ExampleRobolectricTest {
                 HtcWeatherAssets.preloadForEffect(
                     context = context,
                     effect = WeatherEffectType.RAIN,
-                    isDay = true,
-                    includeAnimationFrames = false
+                    isDay = true
                 )
             }.get()
             assertEquals(attemptsAfterFirst, HtcWeatherAssets.getDecodeAttemptCountForTests())
@@ -626,12 +653,11 @@ class ExampleRobolectricTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun widgetRenderers_confineWeatherOverlayToWeatherChamber_animationOnAndOff() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+    fun widgetRenderers_renderStaticWeatherIdenticallyAcrossAnimTimes() {
         val fonts = HudFonts.fallback()
         HtcWeatherAssets.clearCacheForTests()
 
-        val animatedState = HudTelemetryState(
+        val state = HudTelemetryState(
             hourText = "10",
             minuteText = "24",
             gregorianDateText = "Thứ Sáu, 18/12/2026",
@@ -648,180 +674,69 @@ class ExampleRobolectricTest {
             batteryTempC = 31.5f,
             ramUsedPercent = 58,
             storageUsedPercent = 44,
-            customization = WidgetCustomizationConfig(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true
-            )
+            customization = WidgetCustomizationConfig(showWeatherSection = true)
         )
 
         val w = 640
         val h = 260
-
-        // 1. Animated ViewFlipper overlay bitmaps must be 100% transparent outside each weather chamber
-        data class OverlayCheck(
-            val name: String,
-            val bmp: Bitmap,
-            val forbiddenZones: List<FloatArray>,
-            val weatherZone: FloatArray
-        )
-        val overlayChecks = listOf(
-            OverlayCheck(
-                name = "HUD",
-                bmp = HudWidgetRenderer.renderAnimatedWeatherOverlayBitmap(context, animatedState, w, h, 0.45f),
-                forbiddenZones = listOf(
-                    floatArrayOf(0.04f, 0.12f, 0.42f, 0.54f), // clock tiles
-                    floatArrayOf(0.05f, 0.72f, 0.95f, 0.92f)  // bottom gauges
-                ),
-                weatherZone = floatArrayOf(0.49f, 0.10f, 0.78f, 0.56f)
-            ),
-            OverlayCheck(
-                name = "HEX",
-                bmp = HexHudWidgetRenderer.renderAnimatedWeatherOverlayBitmap(context, animatedState, w, h, 0.45f),
-                forbiddenZones = listOf(
-                    floatArrayOf(0.04f, 0.10f, 0.38f, 0.52f), // clock
-                    floatArrayOf(0.10f, 0.78f, 0.90f, 0.93f)  // bottom hex gauges
-                ),
-                weatherZone = floatArrayOf(0.49f, 0.10f, 0.80f, 0.48f)
-            ),
-            OverlayCheck(
-                name = "CAPSULE",
-                bmp = CapsuleHudWidgetRenderer.renderAnimatedWeatherOverlayBitmap(context, animatedState, w, h, 0.45f),
-                forbiddenZones = listOf(
-                    floatArrayOf(0.04f, 0.10f, 0.38f, 0.52f), // clock
-                    floatArrayOf(0.08f, 0.78f, 0.92f, 0.93f)  // bottom capsule gauges
-                ),
-                weatherZone = floatArrayOf(0.49f, 0.10f, 0.80f, 0.52f)
-            ),
-            OverlayCheck(
-                name = "SPLIT",
-                bmp = SplitHudWidgetRenderer.renderAnimatedWeatherOverlayBitmap(context, animatedState, w, h, 0.45f),
-                forbiddenZones = listOf(
-                    floatArrayOf(0.04f, 0.10f, 0.28f, 0.90f), // left telemetry column
-                    floatArrayOf(0.34f, 0.12f, 0.62f, 0.88f)  // center clock column
-                ),
-                weatherZone = floatArrayOf(0.70f, 0.10f, 0.95f, 0.88f)
-            )
-        )
-
-        overlayChecks.forEach { check ->
-            check.forbiddenZones.forEach { z ->
-                val leaked = countNonTransparentPixels(check.bmp, z[0], z[1], z[2], z[3])
-                assertEquals("${check.name} animated overlay leaked $leaked px outside weather chamber", 0, leaked)
-            }
-            val inside = countNonTransparentPixels(
-                check.bmp,
-                check.weatherZone[0],
-                check.weatherZone[1],
-                check.weatherZone[2],
-                check.weatherZone[3]
-            )
-            assertTrue("${check.name} animated overlay must draw inside weather chamber", inside > 200)
-        }
-
-        // 2. Full drawHud/drawPreset: toggling weather effects ON vs OFF with identical weatherEffect & animTimeSec
-        //    must produce 0 pixel changes over clock/date/gauge zones while updating the weather chamber.
         val failures = mutableListOf<String>()
-        fun assertNoEffectLeak(
+
+        fun assertStaticAcrossTime(
             name: String,
             width: Int,
             height: Int,
-            forbiddenZones: List<FloatArray>,
             weatherZone: FloatArray,
-            draw: (Canvas, HudTelemetryState, Boolean) -> Unit
+            draw: (Canvas, Float, Boolean) -> Unit
         ) {
-            // Warm up native Skia glyph/shadow caches once so first-call rasterization cannot mask real leaks
-            draw(Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)), animatedState, false)
+            draw(Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)), 0f, false)
 
-            val bmpOff = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val bmpOff2 = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val bmpOn = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            draw(Canvas(bmpOff), animatedState, false)
-            draw(Canvas(bmpOff2), animatedState, false)
-            draw(Canvas(bmpOn), animatedState, true)
+            val bmpT0 = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bmpT1 = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            draw(Canvas(bmpT0), 0f, false)
+            draw(Canvas(bmpT1), 1.8f, true)
 
-            forbiddenZones.forEachIndexed { idx, z ->
-                val selfDiff = countDifferentPixels(bmpOff, bmpOff2, z[0], z[1], z[2], z[3])
-                val diff = countDifferentPixels(bmpOff, bmpOn, z[0], z[1], z[2], z[3])
-                if (diff > 0 || selfDiff > 0) {
-                    val sample = firstDifferentPixel(bmpOff, bmpOn, z[0], z[1], z[2], z[3])
-                    failures.add(
-                        "$name zone#$idx (${z.joinToString(",")}) diffOffOn=$diff selfDiff=$selfDiff first=$sample"
-                    )
-                }
+            val diff = countDifferentPixels(bmpT0, bmpT1, 0f, 0f, 1f, 1f)
+            if (diff > 0) {
+                failures.add("$name differed across animTimeSec/includeWeatherEffects: diff=$diff first=${firstDifferentPixel(bmpT0, bmpT1, 0f, 0f, 1f, 1f)}")
             }
-            val weatherDiff = countDifferentPixels(
-                bmpOff,
-                bmpOn,
+            val insideWeather = countNonTransparentPixels(
+                bmpT0,
                 weatherZone[0],
                 weatherZone[1],
                 weatherZone[2],
                 weatherZone[3]
             )
-            if (weatherDiff <= 100) {
-                failures.add("$name weather chamber diff=$weatherDiff <= 100")
+            if (insideWeather <= 200) {
+                failures.add("$name static weather zone appears empty: nonTransparent=$insideWeather")
             }
         }
 
-        assertNoEffectLeak(
-            "HUD", w, h,
-            listOf(floatArrayOf(0.04f, 0.12f, 0.42f, 0.54f), floatArrayOf(0.05f, 0.72f, 0.95f, 0.92f)),
-            floatArrayOf(0.49f, 0.10f, 0.95f, 0.56f)
-        ) { c, s, fx -> HudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
+        assertStaticAcrossTime("HUD", w, h, floatArrayOf(0.49f, 0.10f, 0.95f, 0.56f)) { c, t, fx ->
+            HudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("HEX", w, h, floatArrayOf(0.49f, 0.10f, 0.95f, 0.52f)) { c, t, fx ->
+            HexHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("CAPSULE", w, h, floatArrayOf(0.49f, 0.10f, 0.95f, 0.52f)) { c, t, fx ->
+            CapsuleHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("SPLIT", w, h, floatArrayOf(0.70f, 0.10f, 0.95f, 0.88f)) { c, t, fx ->
+            SplitHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("SCURVE", w, h, floatArrayOf(0.60f, 0.24f, 0.95f, 0.58f)) { c, t, fx ->
+            SCurveHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("BEVEL", w, h, floatArrayOf(0.55f, 0.14f, 0.95f, 0.60f)) { c, t, fx ->
+            BevelHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("RINGGRID", w, h, floatArrayOf(0.43f, 0.12f, 0.58f, 0.44f)) { c, t, fx ->
+            RingGridHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), state, fonts, animTimeSec = t, includeWeatherEffects = fx)
+        }
+        assertStaticAcrossTime("HTC_FLIP", 640, 300, floatArrayOf(0.52f, 0.10f, 0.94f, 0.88f)) { c, t, _ ->
+            PresetWidgetRenderer.drawPreset(c, 640f, 300f, state, WidgetPresetStyle.HTC_FLIP, fonts, animTimeSec = t)
+        }
 
-        assertNoEffectLeak(
-            "HEX", w, h,
-            listOf(floatArrayOf(0.04f, 0.10f, 0.38f, 0.52f), floatArrayOf(0.10f, 0.78f, 0.90f, 0.93f)),
-            floatArrayOf(0.49f, 0.10f, 0.95f, 0.52f)
-        ) { c, s, fx -> HexHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        assertNoEffectLeak(
-            "CAPSULE", w, h,
-            listOf(floatArrayOf(0.04f, 0.10f, 0.38f, 0.52f), floatArrayOf(0.08f, 0.78f, 0.92f, 0.93f)),
-            floatArrayOf(0.49f, 0.10f, 0.95f, 0.52f)
-        ) { c, s, fx -> CapsuleHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        assertNoEffectLeak(
-            "SPLIT", w, h,
-            listOf(floatArrayOf(0.04f, 0.10f, 0.28f, 0.90f), floatArrayOf(0.34f, 0.12f, 0.62f, 0.88f)),
-            floatArrayOf(0.70f, 0.10f, 0.95f, 0.88f)
-        ) { c, s, fx -> SplitHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        assertNoEffectLeak(
-            "SCURVE", w, h,
-            listOf(floatArrayOf(0.04f, 0.10f, 0.38f, 0.56f), floatArrayOf(0.05f, 0.72f, 0.95f, 0.94f)),
-            floatArrayOf(0.60f, 0.24f, 0.95f, 0.58f)
-        ) { c, s, fx -> SCurveHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        assertNoEffectLeak(
-            "BEVEL", w, h,
-            listOf(floatArrayOf(0.04f, 0.12f, 0.36f, 0.56f), floatArrayOf(0.05f, 0.74f, 0.95f, 0.94f)),
-            floatArrayOf(0.55f, 0.14f, 0.95f, 0.60f)
-        ) { c, s, fx -> BevelHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        assertNoEffectLeak(
-            "RINGGRID", w, h,
-            listOf(floatArrayOf(0.04f, 0.12f, 0.36f, 0.88f), floatArrayOf(0.64f, 0.10f, 0.95f, 0.90f)),
-            floatArrayOf(0.43f, 0.12f, 0.58f, 0.44f)
-        ) { c, s, fx -> RingGridHudWidgetRenderer.drawHud(c, w.toFloat(), h.toFloat(), s, fonts, animTimeSec = 1.8f, includeWeatherEffects = fx) }
-
-        // 3. PresetWidgetRenderer (HTC_FLIP): animation OFF vs ON must leave clock cards & date clean
-        val htcW = 640
-        val htcH = 300
-        val htcOffState = animatedState.copy(
-            customization = animatedState.customization.copy(enableWidgetWeatherAnimation = false)
-        )
-        val htcOff = Bitmap.createBitmap(htcW, htcH, Bitmap.Config.ARGB_8888)
-        val htcOn = Bitmap.createBitmap(htcW, htcH, Bitmap.Config.ARGB_8888)
-        PresetWidgetRenderer.drawPreset(Canvas(htcOff), htcW.toFloat(), htcH.toFloat(), htcOffState, WidgetPresetStyle.HTC_FLIP, fonts, animTimeSec = 1.8f)
-        PresetWidgetRenderer.drawPreset(Canvas(htcOn), htcW.toFloat(), htcH.toFloat(), animatedState, WidgetPresetStyle.HTC_FLIP, fonts, animTimeSec = 1.8f)
-        val htcDiff0 = countDifferentPixels(htcOff, htcOn, 0.05f, 0.10f, 0.44f, 0.60f)
-        val htcDiff1 = countDifferentPixels(htcOff, htcOn, 0.05f, 0.72f, 0.44f, 0.92f)
-        val htcWeatherDiff = countDifferentPixels(htcOff, htcOn, 0.52f, 0.10f, 0.94f, 0.88f)
-        if (htcDiff0 > 0) failures.add("HTC_FLIP zone#0 diff=$htcDiff0 first=${firstDifferentPixel(htcOff, htcOn, 0.05f, 0.10f, 0.44f, 0.60f)}")
-        if (htcDiff1 > 0) failures.add("HTC_FLIP zone#1 diff=$htcDiff1 first=${firstDifferentPixel(htcOff, htcOn, 0.05f, 0.72f, 0.44f, 0.92f)}")
-        if (htcWeatherDiff <= 100) failures.add("HTC_FLIP weather chamber diff=$htcWeatherDiff <= 100")
-
-        assertTrue("Weather overlay isolation failures:\n${failures.joinToString("\n")}", failures.isEmpty())
+        assertTrue("Static weather renderer failures:\n${failures.joinToString("\n")}", failures.isEmpty())
     }
 
     private fun countNonTransparentPixels(

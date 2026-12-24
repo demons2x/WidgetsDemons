@@ -92,14 +92,12 @@ class OrbGlassHudWidgetProvider : AppWidgetProvider() {
         fun buildRemoteViews(
             context: Context,
             state: HudTelemetryState,
-            cachedAnimUris: List<Uri>? = null,
             clockFlipProgress: Float = 1f,
             targetAspect: Float = 2.46f,
             renderedImageUri: Uri? = null
         ): RemoteViews = host.buildRemoteViews(
             context = context,
             state = state,
-            cachedAnimUris = cachedAnimUris,
             clockFlipProgress = clockFlipProgress,
             targetAspect = targetAspect,
             renderedImageUri = renderedImageUri

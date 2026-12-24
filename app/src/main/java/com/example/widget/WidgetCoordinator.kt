@@ -288,7 +288,6 @@ object WidgetCoordinator {
         val snapshot = ConditionalRenderingEngine.WidgetStateSnapshot.from(
             state = state,
             aspectRatio = aspect,
-            hasAnimOverlay = false,
             honorGlassActive = honorActive
         )
         val signature = snapshot.toSignatureString(preset.name)
@@ -497,7 +496,7 @@ object WidgetCoordinator {
             com.example.graphics.PreRenderedAssetEngine.cleanupStaleWidgetFiles(dir, prefix, keepCount = 3)
             val authority = "${appContext.packageName}.widgetfileprovider"
             val uri = FileProvider.getUriForFile(appContext, authority, outFile)
-            WidgetWeatherAnimator.grantLauncherPermissions(appContext, listOf(uri))
+            WidgetUriPermissions.grantLauncherPermissions(appContext, listOf(uri))
             uri
         }.getOrNull()
     }

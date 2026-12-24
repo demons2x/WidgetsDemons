@@ -102,7 +102,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.data.WeatherServiceClient
-import com.example.graphics.LightweightAnimationEngine
 import com.example.model.AppThemeMode
 import com.example.model.CityOption
 import com.example.model.HudTelemetryMetrics
@@ -173,19 +172,14 @@ fun HudDashboardHomeContent(
         value = HudFonts.loadAsync(context)
     }
 
-    // Track user-triggered weather effect preview burst (strictly capped at ~6 seconds, zero infinite loop)
-    var effectPlayToken by remember { mutableIntStateOf(0) }
     val previewOverride = uiState.previewWeatherOverride
-    val shouldRunLimitedPreview = previewOverride != null &&
-        effectPlayToken > 0 &&
-        uiState.hudState.customization.showWeatherSection
+    val animTimeState = remember { mutableFloatStateOf(0f) }
 
-    // Preload weather icon off the main thread; load animation frames only during user-triggered preview
+    // Preload only the static weather icon off the main thread
     LaunchedEffect(
         uiState.hudState.weatherEffect,
         uiState.hudState.weatherCode,
         uiState.hudState.isDay,
-        shouldRunLimitedPreview,
         uiState.hudState.customization.showWeatherSection
     ) {
         if (!uiState.hudState.customization.showWeatherSection) return@LaunchedEffect
@@ -194,60 +188,8 @@ fun HudDashboardHomeContent(
                 context = context,
                 effect = uiState.hudState.weatherEffect,
                 isDay = uiState.hudState.isDay,
-                includeAnimationFrames = shouldRunLimitedPreview,
                 wmoCode = uiState.hudState.weatherCode
             )
-        }
-    }
-
-    // Finite preview animation clock: starts ONLY when user taps a weather effect chip,
-    // stops after ~6s, when leaving tab, or on ON_PAUSE.
-    val animTimeState = remember { mutableFloatStateOf(0f) }
-    val latestBatteryPercent by rememberUpdatedState(uiState.hudState.batteryPercent)
-    val latestIsCharging by rememberUpdatedState(uiState.hudState.isCharging)
-    val latestBatteryTemp by rememberUpdatedState(uiState.hudState.batteryTempC)
-    LaunchedEffect(lifecycleOwner, effectPlayToken, previewOverride) {
-        if (previewOverride == null || effectPlayToken <= 0) {
-            animTimeState.floatValue = 0f
-            return@LaunchedEffect
-        }
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val animId = "dashboard_preview_oneshot"
-        val frameIntervalMs = LightweightAnimationEngine.resolveIntervalMs(
-            LightweightAnimationEngine.AnimationMode.CALM_WEATHER
-        )
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val allowed = LightweightAnimationEngine.isAnimationAllowed(
-                enableWidgetWeatherAnimation = true,
-                showWeatherSection = true,
-                isVisible = true,
-                isReducedMotion = LightweightAnimationEngine.isReducedMotionEnabled(context),
-                isScreenInteractive = powerManager?.isInteractive ?: true,
-                isPowerSaveMode = powerManager?.isPowerSaveMode ?: false,
-                batteryPercent = latestBatteryPercent,
-                isCharging = latestIsCharging,
-                batteryTempC = latestBatteryTemp
-            )
-            if (!allowed) {
-                animTimeState.floatValue = 0f
-                return@repeatOnLifecycle
-            }
-            LightweightAnimationEngine.registerActive(animId)
-            try {
-                val startMs = System.currentTimeMillis()
-                while (isActive) {
-                    val elapsedMs = System.currentTimeMillis() - startMs
-                    if (elapsedMs >= PREVIEW_EFFECT_MAX_DURATION_MS) {
-                        animTimeState.floatValue = 0f
-                        break
-                    }
-                    animTimeState.floatValue = (elapsedMs / 1_000f) * 0.78f
-                    delay(frameIntervalMs)
-                }
-            } finally {
-                animTimeState.floatValue = 0f
-                LightweightAnimationEngine.unregisterActive(animId)
-            }
         }
     }
 
@@ -309,7 +251,7 @@ fun HudDashboardHomeContent(
             LiveHudPreviewSection(
                 hudState = hudState,
                 hudFonts = hudFonts,
-                isPlayingEffect = shouldRunLimitedPreview,
+                isPlayingEffect = false,
                 animTimeProvider = { animTimeState.floatValue },
                 onTapClock = onOpenClock,
                 onTapWeather = onOpenWeatherApp,
@@ -357,17 +299,9 @@ fun HudDashboardHomeContent(
                 previewOverride = previewOverride,
                 onSelectEffect = { effect ->
                     onSelectWeatherEffect(effect)
-                    if (effect != null) {
-                        effectPlayToken++
-                    } else {
-                        effectPlayToken = 0
-                    }
                 },
                 onToggleDayNight = { nextIsDay ->
                     onToggleDayNight(nextIsDay)
-                    if (previewOverride != null) {
-                        effectPlayToken++
-                    }
                 }
             )
         }
@@ -574,9 +508,9 @@ private fun LiveHudPreviewSection(
                             height = size.height,
                             state = hudState,
                             fonts = hudFonts,
-                            animTimeSec = t,
+                            animTimeSec = 0f,
                             clockFlipProgress = 1f,
-                            includeWeatherEffects = isPlayingEffect
+                            includeWeatherEffects = false
                         )
                     }
                 }
@@ -662,7 +596,7 @@ private fun WeatherEffectSelectorCard(
                     text = if (previewOverride == null) {
                         "Đang chạy tự động theo thời tiết thực tế"
                     } else {
-                        "Đang xem thử (6s): ${previewOverride.displayName}"
+                        "Đang xem thử (tĩnh): ${previewOverride.displayName}"
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = tokens.glassTextSecondary,
