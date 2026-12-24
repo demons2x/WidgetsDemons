@@ -52,6 +52,77 @@ object PanelPillHudWidgetRenderer {
         val hasRightGrid: Boolean
     )
 
+    internal data class NativeTileBounds(
+        val tabKind: Int,
+        val leftNorm: Float,
+        val topNorm: Float,
+        val rightNorm: Float,
+        val bottomNorm: Float,
+        val barHeightFraction: Float,
+        val barPadXFraction: Float,
+        val valTextSizeLogical: Float,
+        val rowTextSizeLogical: Float,
+        val scaleToLogical: Float
+    )
+
+    internal data class NativeTelemetryLayout(
+        val tiles: Map<Int, NativeTileBounds>,
+        val logicalToContainerScale: Float
+    )
+
+    internal fun computeNativeTelemetryLayout(
+        state: HudTelemetryState,
+        containerWidth: Float,
+        containerHeight: Float
+    ): NativeTelemetryLayout {
+        val safeW = containerWidth.coerceAtLeast(1f)
+        val safeH = containerHeight.coerceAtLeast(1f)
+        val bmpAspect = (safeW / safeH).coerceIn(1.55f, 2.95f)
+        val bmpW = 1000f * bmpAspect
+        val bmpH = 1000f
+        val fitScale = min(safeW / bmpW, safeH / bmpH)
+        val fitOffX = (safeW - bmpW * fitScale) * 0.5f
+        val fitOffY = (safeH - bmpH * fitScale) * 0.5f
+
+        val logicalW = computeLogicalWidth(bmpW, bmpH)
+        val layout = computeLayout(logicalW, state)
+        val innerScale = min(bmpW / logicalW, bmpH / BASE_H)
+        val innerOffX = (bmpW - logicalW * innerScale) * 0.5f
+        val innerOffY = (bmpH - BASE_H * innerScale) * 0.5f
+
+        val totalScale = innerScale * fitScale
+        val totalOffX = fitOffX + innerOffX * fitScale
+        val totalOffY = fitOffY + innerOffY * fitScale
+
+        val fontScale = state.customization.fontScale.coerceIn(0.85f, 1.15f)
+        val map = LinkedHashMap<Int, NativeTileBounds>(4)
+        for ((tabKind, tile) in layout.tileRects) {
+            val l = ((totalOffX + tile.left * totalScale) / safeW).coerceIn(0f, 1f)
+            val t = ((totalOffY + tile.top * totalScale) / safeH).coerceIn(0f, 1f)
+            val r = ((totalOffX + tile.right * totalScale) / safeW).coerceIn(0f, 1f)
+            val b = ((totalOffY + tile.bottom * totalScale) / safeH).coerceIn(0f, 1f)
+            val barH = (tile.height() * 0.36f).coerceIn(42f, 58f)
+            val tileW = tile.width().coerceAtLeast(1f)
+            val tileH = tile.height().coerceAtLeast(1f)
+            map[tabKind] = NativeTileBounds(
+                tabKind = tabKind,
+                leftNorm = l,
+                topNorm = t,
+                rightNorm = r,
+                bottomNorm = b,
+                barHeightFraction = (barH / tileH).coerceIn(0.24f, 0.50f),
+                barPadXFraction = (24f / tileW).coerceIn(0.04f, 0.14f),
+                valTextSizeLogical = (barH * 0.56f * fontScale).coerceIn(22f, 34f),
+                rowTextSizeLogical = (23f * fontScale).coerceIn(17f, 26f),
+                scaleToLogical = totalScale
+            )
+        }
+        return NativeTelemetryLayout(
+            tiles = map,
+            logicalToContainerScale = totalScale
+        )
+    }
+
     // Zero BlurMaskFilter: soft glows rendered via StaticGlassRenderer layered passes
     private val crispDrawFilter = PaintFlagsDrawFilter(
         0,
@@ -210,7 +281,8 @@ object PanelPillHudWidgetRenderer {
         heightPx: Int = 292,
         animTimeSec: Float = ((System.currentTimeMillis() % 60_000L) / 1000f),
         includeWeatherInBase: Boolean = true,
-        clockFlipProgress: Float = 1f
+        clockFlipProgress: Float = 1f,
+        drawTelemetryContent: Boolean = true
     ): Bitmap {
         val safeW = widthPx.coerceIn(320, 2240)
         val safeH = heightPx.coerceIn(180, 1080)
@@ -235,7 +307,8 @@ object PanelPillHudWidgetRenderer {
             animTimeSec = if (enableFx) animTimeSec else 0f,
             includeWeatherLayer = includeWeatherInBase,
             clockFlipProgress = clockFlipProgress,
-            includeWeatherEffects = enableFx
+            includeWeatherEffects = enableFx,
+            drawTelemetryContent = drawTelemetryContent
         )
         return bitmap
     }
@@ -321,7 +394,8 @@ object PanelPillHudWidgetRenderer {
         animTimeSec: Float = 0f,
         includeWeatherLayer: Boolean = true,
         clockFlipProgress: Float = 1f,
-        includeWeatherEffects: Boolean = state.customization.enableWidgetWeatherAnimation
+        includeWeatherEffects: Boolean = state.customization.enableWidgetWeatherAnimation,
+        drawTelemetryContent: Boolean = true
     ) {
         val prevFilter = canvas.drawFilter
         canvas.drawFilter = crispDrawFilter
@@ -384,7 +458,7 @@ object PanelPillHudWidgetRenderer {
 
         // 4. Bottom Right 2x2 Pill-Bar Hardware Cards
         if (layout.hasRightGrid) {
-            drawBottomRightPillGrid(canvas, layout, state, fonts, animTimeSec)
+            drawBottomRightPillGrid(canvas, layout, state, fonts, animTimeSec, drawTelemetryContent)
         }
 
         canvas.restore()
@@ -745,7 +819,8 @@ object PanelPillHudWidgetRenderer {
         layout: PanelPillLayout,
         state: HudTelemetryState,
         fonts: HudFonts,
-        animTimeSec: Float
+        animTimeSec: Float,
+        drawTelemetryContent: Boolean = true
     ) {
         layout.tileRects.forEach { (tabKind, tile) ->
             when (tabKind) {
@@ -764,7 +839,8 @@ object PanelPillHudWidgetRenderer {
                         specColor = hi,
                         state = state,
                         fonts = fonts,
-                        animTimeSec = animTimeSec
+                        animTimeSec = animTimeSec,
+                        drawTelemetryContent = drawTelemetryContent
                     ) { icx, icy -> drawBatteryOutlineIcon(canvas, icx, icy, Color.WHITE, state.isCharging) }
                 }
                 1 -> {
@@ -789,7 +865,8 @@ object PanelPillHudWidgetRenderer {
                         specColor = hi,
                         state = state,
                         fonts = fonts,
-                        animTimeSec = animTimeSec
+                        animTimeSec = animTimeSec,
+                        drawTelemetryContent = drawTelemetryContent
                     ) { icx, icy -> drawThermometerOutlineIcon(canvas, icx, icy, Color.WHITE) }
                 }
                 2 -> {
@@ -808,7 +885,8 @@ object PanelPillHudWidgetRenderer {
                         specColor = Color.parseColor("#F4E5FF"),
                         state = state,
                         fonts = fonts,
-                        animTimeSec = animTimeSec
+                        animTimeSec = animTimeSec,
+                        drawTelemetryContent = drawTelemetryContent
                     ) { icx, icy -> drawCpuOutlineIcon(canvas, icx, icy, Color.WHITE) }
                 }
                 3 -> {
@@ -827,7 +905,8 @@ object PanelPillHudWidgetRenderer {
                         specColor = Color.parseColor("#DCF9FF"),
                         state = state,
                         fonts = fonts,
-                        animTimeSec = animTimeSec
+                        animTimeSec = animTimeSec,
+                        drawTelemetryContent = drawTelemetryContent
                     ) { icx, icy -> drawStorageOutlineIcon(canvas, icx, icy, Color.WHITE) }
                 }
             }
@@ -847,6 +926,7 @@ object PanelPillHudWidgetRenderer {
         state: HudTelemetryState,
         fonts: HudFonts,
         animTimeSec: Float,
+        drawTelemetryContent: Boolean = true,
         drawIcon: (cx: Float, cy: Float) -> Unit
     ) {
         val corner = 24f
@@ -870,6 +950,10 @@ object PanelPillHudWidgetRenderer {
             cornerBevelWidth = 1.6f,
             isOuterShell = false
         )
+
+        if (!drawTelemetryContent) {
+            return
+        }
 
         val glass = 0.85f
         val fontScale = state.customization.fontScale.coerceIn(0.85f, 1.15f)

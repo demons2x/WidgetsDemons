@@ -65,6 +65,11 @@ internal object WidgetPerfLogger {
     private var filesWritten = 0L
     private var uriGrants = 0L
 
+    private var partialUpdates = 0L
+    private val partialByStyle = LinkedHashMap<String, Long>()
+    private var partialFields = 0L
+    private var partialSkipped = 0L
+
     @Volatile
     internal var clockMsForTests: (() -> Long)? = null
 
@@ -135,6 +140,29 @@ internal object WidgetPerfLogger {
         emitIfPresent(line)
     }
 
+    fun recordPartialUpdate(style: String, changedFieldCount: Int) {
+        val key = sanitizeKey(style, fallback = "unknown_style")
+        val safeFields = changedFieldCount.coerceAtLeast(0).toLong()
+        val line = synchronized(lock) {
+            ensureWindowStartedLocked()
+            partialUpdates++
+            partialFields += safeFields
+            incrementMapLocked(partialByStyle, key)
+            maybeDrainLocked(nowMs())
+        }
+        emitIfPresent(line)
+    }
+
+    fun recordPartialSkipped(style: String) {
+        sanitizeKey(style, fallback = "unknown_style")
+        val line = synchronized(lock) {
+            ensureWindowStartedLocked()
+            partialSkipped++
+            maybeDrainLocked(nowMs())
+        }
+        emitIfPresent(line)
+    }
+
     fun maybeFlush() {
         val line = synchronized(lock) {
             maybeDrainLocked(nowMs())
@@ -167,7 +195,9 @@ internal object WidgetPerfLogger {
             totalRenders > 0L ||
             encodeCount > 0L ||
             filesWritten > 0L ||
-            uriGrants > 0L
+            uriGrants > 0L ||
+            partialUpdates > 0L ||
+            partialSkipped > 0L
     }
 
     private fun maybeDrainLocked(currentMs: Long): String? {
@@ -177,10 +207,11 @@ internal object WidgetPerfLogger {
 
         val reqStr = formatBreakdown(requestsByReason)
         val renderStyleStr = formatBreakdown(rendersByStyle)
+        val partialStyleStr = formatBreakdown(partialByStyle)
         val renderAvgMs = if (totalRenders > 0L) renderTotalMs / totalRenders else 0L
         val encodeAvgMs = if (encodeCount > 0L) encodeTotalMs / encodeCount else 0L
 
-        val summary = buildString(192) {
+        val summary = buildString(256) {
             append("windowMs=").append(elapsedMs)
             append(" req=").append(totalRequests)
             if (reqStr.isNotEmpty()) append('(').append(reqStr).append(')')
@@ -191,6 +222,10 @@ internal object WidgetPerfLogger {
             append(" encodeMs=avg:").append(encodeAvgMs).append(",max:").append(encodeMaxMs)
             append(" files=").append(filesWritten)
             append(" uriGrants=").append(uriGrants)
+            append(" partial=").append(partialUpdates)
+            if (partialStyleStr.isNotEmpty()) append('(').append(partialStyleStr).append(')')
+            append(" partialFields=").append(partialFields)
+            append(" partialSkip=").append(partialSkipped)
         }
 
         lastFlushMs = currentMs
@@ -205,6 +240,10 @@ internal object WidgetPerfLogger {
         encodeMaxMs = 0L
         filesWritten = 0L
         uriGrants = 0L
+        partialUpdates = 0L
+        partialByStyle.clear()
+        partialFields = 0L
+        partialSkipped = 0L
 
         return summary
     }
@@ -308,6 +347,10 @@ internal object WidgetPerfLogger {
             encodeMaxMs = 0L
             filesWritten = 0L
             uriGrants = 0L
+            partialUpdates = 0L
+            partialByStyle.clear()
+            partialFields = 0L
+            partialSkipped = 0L
         }
         appContext = null
         clockMsForTests = null

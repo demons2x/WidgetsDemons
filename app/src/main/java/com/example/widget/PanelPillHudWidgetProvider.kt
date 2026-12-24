@@ -25,7 +25,7 @@ class PanelPillHudWidgetProvider : AppWidgetProvider() {
     ) {
         val pendingResult = goAsync()
         host.onUpdateAsync(context, appWidgetManager, appWidgetIds) {
-            pendingResult.finish()
+            pendingResult?.finish()
         }
     }
 
@@ -37,7 +37,7 @@ class PanelPillHudWidgetProvider : AppWidgetProvider() {
     ) {
         val pendingResult = goAsync()
         host.onAppWidgetOptionsChangedAsync(context, appWidgetId) {
-            pendingResult.finish()
+            pendingResult?.finish()
         }
     }
 
@@ -49,6 +49,11 @@ class PanelPillHudWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         host.onEnabled(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        host.onDeleted(context, appWidgetIds)
     }
 
     override fun onDisabled(context: Context) {
@@ -68,7 +73,8 @@ class PanelPillHudWidgetProvider : AppWidgetProvider() {
             actionTick = ACTION_TICK,
             requestCodeBase = 11100,
             clockPrefsName = "panel_pill_hud_widget_clock_prefs",
-            filePrefix = "panel_pill_hud_"
+            filePrefix = "panel_pill_hud_",
+            usesNativeTelemetry = true
         )
 
         suspend fun updateAllWidgets(context: Context, forceWeatherRefresh: Boolean = false) {

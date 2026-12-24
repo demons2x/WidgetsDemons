@@ -55,7 +55,8 @@ internal class ComboHudWidgetHost(
     private val actionTick: String,
     private val requestCodeBase: Int,
     @Suppress("unused") private val clockPrefsName: String,
-    private val filePrefix: String
+    private val filePrefix: String,
+    private val usesNativeTelemetry: Boolean = false
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val updateMutex = Mutex()
@@ -90,6 +91,9 @@ internal class ComboHudWidgetHost(
     internal var widgetDispatcherForTests: ((IntArray, RemoteViews) -> Unit)? = null
 
     @Volatile
+    internal var partialWidgetDispatcherForTests: ((Int, RemoteViews) -> Unit)? = null
+
+    @Volatile
     internal var lastRenderedSnapshotForTests: com.example.graphics.ConditionalRenderingEngine.WidgetStateSnapshot? = null
 
     internal fun resetForTests() {
@@ -100,7 +104,11 @@ internal class ComboHudWidgetHost(
         stateLoaderForTests = null
         onRenderThreadForTests = null
         widgetDispatcherForTests = null
+        partialWidgetDispatcherForTests = null
         lastRenderedSnapshotForTests = null
+        if (usesNativeTelemetry) {
+            PanelPillNativeTelemetry.clearAll()
+        }
     }
 
     fun onUpdate(
@@ -296,6 +304,9 @@ internal class ComboHudWidgetHost(
         lastRenderedEpochMinute = -1L
         lastBoundFlipperKey = null
         lastBoundIdsKey = null
+        if (usesNativeTelemetry) {
+            PanelPillNativeTelemetry.clearAll()
+        }
         WidgetScheduleManager.syncScheduleState(appCtx)
         scope.launch {
             val interval = runCatching {
@@ -305,12 +316,23 @@ internal class ComboHudWidgetHost(
         }
     }
 
+    fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        if (usesNativeTelemetry) {
+            for (id in appWidgetIds) {
+                PanelPillNativeTelemetry.clearWidget(id)
+            }
+        }
+    }
+
     fun onDisabled(context: Context) {
         val appCtx = context.applicationContext
         lastRenderedSignature = null
         lastRenderedEpochMinute = -1L
         lastBoundFlipperKey = null
         lastBoundIdsKey = null
+        if (usesNativeTelemetry) {
+            PanelPillNativeTelemetry.clearAll()
+        }
         WidgetScheduleManager.cancelAllWhenNoWidgetsIfEmpty(appCtx)
         runCatching {
             val dir = File(appCtx.filesDir, HUD_RENDER_DIR)
@@ -423,6 +445,19 @@ internal class ComboHudWidgetHost(
         return RemoteViews(appContext.packageName, layoutResId).apply {
             setImageViewBitmap(R.id.hud_widget_image, bitmap)
             setViewVisibility(R.id.hud_weather_flipper, View.GONE)
+            if (usesNativeTelemetry) {
+                val safeAspect = targetAspect.coerceIn(1.55f, 2.95f)
+                val previewWidthDp = 360f
+                val previewHeightDp = (previewWidthDp / safeAspect).coerceAtLeast(100f)
+                PanelPillNativeTelemetry.applyFull(
+                    context = appContext,
+                    views = this,
+                    state = state,
+                    widgetWidthDp = previewWidthDp,
+                    widgetHeightDp = previewHeightDp,
+                    appWidgetId = null
+                )
+            }
         }
     }
 
@@ -432,7 +467,10 @@ internal class ComboHudWidgetHost(
         cachedAnimUris: List<Uri>? = null,
         clockFlipProgress: Float = 1f,
         targetAspect: Float = 2.45f,
-        renderedImageUri: Uri? = null
+        renderedImageUri: Uri? = null,
+        widgetWidthDp: Float? = null,
+        widgetHeightDp: Float? = null,
+        appWidgetId: Int? = null
     ): RemoteViews {
         val appContext = context.applicationContext
         val animAllowed = WidgetAnimationPolicy.isDeviceAnimAllowed(appContext, state)
@@ -543,6 +581,19 @@ internal class ComboHudWidgetHost(
             setOnClickPendingIntent(R.id.hud_tab_temp, refreshPending)
             setOnClickPendingIntent(R.id.hud_tab_ram, refreshPending)
             setOnClickPendingIntent(R.id.hud_tab_storage, refreshPending)
+            if (usesNativeTelemetry) {
+                val safeAspect = targetAspect.coerceIn(1.55f, 2.95f)
+                val resolvedW = widgetWidthDp ?: 360f
+                val resolvedH = widgetHeightDp ?: (resolvedW / safeAspect).coerceAtLeast(100f)
+                PanelPillNativeTelemetry.applyFull(
+                    context = appContext,
+                    views = this,
+                    state = state,
+                    widgetWidthDp = resolvedW,
+                    widgetHeightDp = resolvedH,
+                    appWidgetId = appWidgetId
+                )
+            }
         }
     }
 
@@ -644,7 +695,8 @@ internal class ComboHudWidgetHost(
                 widthPx = widthPx,
                 heightPx = heightPx,
                 includeWeatherInBase = includeWeatherInBase,
-                clockFlipProgress = clockFlipProgress
+                clockFlipProgress = clockFlipProgress,
+                drawTelemetryContent = !usesNativeTelemetry
             )
             else -> HudWidgetRenderer.renderBitmap(
                 context = context,
@@ -740,15 +792,10 @@ internal class ComboHudWidgetHost(
             val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
             var fallbackBitmap: Bitmap? = null
             try {
-                val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
-                    if (honorActive) {
-                        HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
-                    }
-                    if (highResUri != null) {
-                        setImageViewUri(R.id.hud_widget_image, highResUri)
-                    } else {
+                if (usesNativeTelemetry) {
+                    val bitmapFallback = if (highResUri == null) {
                         val (renderW, renderH) = resolveRenderSize(targetAspect)
-                        val bitmap = renderBaseBitmap(
+                        renderBaseBitmap(
                             context = appContext,
                             state = state,
                             widthPx = renderW,
@@ -756,39 +803,109 @@ internal class ComboHudWidgetHost(
                             includeWeatherInBase = !useAnimatedFlipper,
                             clockFlipProgress = clockFlipProgress,
                             suppressOuterGlass = honorActive
-                        )
-                        fallbackBitmap = bitmap
-                        setImageViewBitmap(R.id.hud_widget_image, bitmap)
+                        ).also { fallbackBitmap = it }
+                    } else {
+                        null
                     }
-                }
-                if (widgetDispatcher != null) {
-                    widgetDispatcher.invoke(appWidgetIds, partialViews)
-                } else {
                     for (appWidgetId in appWidgetIds) {
-                        appWidgetManager.partiallyUpdateAppWidget(appWidgetId, partialViews)
+                        val (wDp, hDp) = resolveWidgetSizeDp(appContext, appWidgetManager, appWidgetId, targetAspect)
+                        val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
+                            if (honorActive) {
+                                HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
+                            }
+                            if (highResUri != null) {
+                                setImageViewUri(R.id.hud_widget_image, highResUri)
+                            } else if (bitmapFallback != null) {
+                                setImageViewBitmap(R.id.hud_widget_image, bitmapFallback)
+                            }
+                            PanelPillNativeTelemetry.applyFull(
+                                context = appContext,
+                                views = this,
+                                state = state,
+                                widgetWidthDp = wDp,
+                                widgetHeightDp = hDp,
+                                appWidgetId = appWidgetId
+                            )
+                        }
+                        if (widgetDispatcher != null) {
+                            widgetDispatcher.invoke(intArrayOf(appWidgetId), partialViews)
+                        } else {
+                            appWidgetManager.partiallyUpdateAppWidget(appWidgetId, partialViews)
+                        }
+                    }
+                } else {
+                    val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
+                        if (honorActive) {
+                            HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
+                        }
+                        if (highResUri != null) {
+                            setImageViewUri(R.id.hud_widget_image, highResUri)
+                        } else {
+                            val (renderW, renderH) = resolveRenderSize(targetAspect)
+                            val bitmap = renderBaseBitmap(
+                                context = appContext,
+                                state = state,
+                                widthPx = renderW,
+                                heightPx = renderH,
+                                includeWeatherInBase = !useAnimatedFlipper,
+                                clockFlipProgress = clockFlipProgress,
+                                suppressOuterGlass = honorActive
+                            )
+                            fallbackBitmap = bitmap
+                            setImageViewBitmap(R.id.hud_widget_image, bitmap)
+                        }
+                    }
+                    if (widgetDispatcher != null) {
+                        widgetDispatcher.invoke(appWidgetIds, partialViews)
+                    } else {
+                        for (appWidgetId in appWidgetIds) {
+                            appWidgetManager.partiallyUpdateAppWidget(appWidgetId, partialViews)
+                        }
                     }
                 }
             } finally {
                 fallbackBitmap?.let { if (!it.isRecycled) it.recycle() }
             }
         } else {
-            val views = buildRemoteViews(
-                context = appContext,
-                state = state,
-                cachedAnimUris = animUris,
-                clockFlipProgress = clockFlipProgress,
-                targetAspect = targetAspect,
-                renderedImageUri = highResUri
-            )
-            lastBoundFlipperKey = currentFlipperKey
-            lastBoundIdsKey = currentIdsKey
-            if (widgetDispatcher != null) {
-                widgetDispatcher.invoke(appWidgetIds, views)
-            } else {
+            if (usesNativeTelemetry) {
                 for (appWidgetId in appWidgetIds) {
-                    appWidgetManager.updateAppWidget(appWidgetId, views)
+                    val (wDp, hDp) = resolveWidgetSizeDp(appContext, appWidgetManager, appWidgetId, targetAspect)
+                    val views = buildRemoteViews(
+                        context = appContext,
+                        state = state,
+                        cachedAnimUris = animUris,
+                        clockFlipProgress = clockFlipProgress,
+                        targetAspect = targetAspect,
+                        renderedImageUri = highResUri,
+                        widgetWidthDp = wDp,
+                        widgetHeightDp = hDp,
+                        appWidgetId = appWidgetId
+                    )
+                    if (widgetDispatcher != null) {
+                        widgetDispatcher.invoke(intArrayOf(appWidgetId), views)
+                    } else {
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    }
+                }
+            } else {
+                val views = buildRemoteViews(
+                    context = appContext,
+                    state = state,
+                    cachedAnimUris = animUris,
+                    clockFlipProgress = clockFlipProgress,
+                    targetAspect = targetAspect,
+                    renderedImageUri = highResUri
+                )
+                if (widgetDispatcher != null) {
+                    widgetDispatcher.invoke(appWidgetIds, views)
+                } else {
+                    for (appWidgetId in appWidgetIds) {
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    }
                 }
             }
+            lastBoundFlipperKey = currentFlipperKey
+            lastBoundIdsKey = currentIdsKey
         }
     }
 
@@ -943,6 +1060,56 @@ internal class ComboHudWidgetHost(
                 prevMinuteText = state.minuteText,
                 clockFlipStartNs = 0L
             )
+
+            // Native telemetry fast path (PANEL_PILL_GLASS_5X2 only):
+            // When ONLY battery/temp/RAM/storage changed and every widget already has a
+            // committed full render in this process, skip bitmap rendering/encoding/file writes
+            // and push ONLY changed native fields via partiallyUpdateAppWidget.
+            val canTelemetryOnlyPartial = usesNativeTelemetry &&
+                !forceRender &&
+                !newlyGenerated &&
+                !requireFullUpdate &&
+                !idsChanged &&
+                lastRenderedSignature != null &&
+                PanelPillNativeTelemetry.hasCommittedStateForAll(appWidgetIds) &&
+                PanelPillNativeTelemetry.isTelemetryOnlyChange(updateDecision.changedFields)
+
+            if (canTelemetryOnlyPartial) {
+                val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
+                val partialDispatcher = partialWidgetDispatcherForTests
+                WidgetPerfLogger.init(appContext)
+                for (appWidgetId in appWidgetIds) {
+                    val diff = PanelPillNativeTelemetry.buildPartialDiff(
+                        packageName = appContext.packageName,
+                        layoutResId = resolvedLayoutRes,
+                        appWidgetId = appWidgetId,
+                        state = settledState
+                    )
+                    if (diff.views != null) {
+                        if (partialDispatcher != null) {
+                            partialDispatcher.invoke(appWidgetId, diff.views)
+                        } else if (activeDispatcher != null) {
+                            activeDispatcher.invoke(intArrayOf(appWidgetId), diff.views)
+                        } else {
+                            appWidgetManager.partiallyUpdateAppWidget(appWidgetId, diff.views)
+                        }
+                        WidgetPerfLogger.recordPartialUpdate(preset.name, diff.changedFieldCount)
+                    } else {
+                        // Zero fields changed visually -> zero IPC
+                        WidgetPerfLogger.recordPartialSkipped(preset.name)
+                    }
+                }
+                com.example.graphics.ConditionalRenderingEngine.commitSnapshot(
+                    surfaceId = surfaceId,
+                    snapshot = snapshot,
+                    signature = "$currentIdsKey|$sig"
+                )
+                lastRenderedSnapshotForTests = snapshot
+                lastRenderedSignature = sig
+                lastRenderedEpochMinute = epochMinute
+                return@withLock
+            }
+
             applyWidgetRender(
                 appContext = appContext,
                 appWidgetManager = appWidgetManager,
@@ -1016,6 +1183,44 @@ internal class ComboHudWidgetHost(
             }
         }
         return 2.45f
+    }
+
+    private fun resolveWidgetSizeDp(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        fallbackAspect: Float
+    ): Pair<Float, Float> {
+        val safeAspect = fallbackAspect.coerceIn(1.55f, 2.95f)
+        val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val options = runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+        if (options != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                }
+                val valid = raw?.filter { it.width > 10f && it.height > 10f }.orEmpty()
+                if (valid.isNotEmpty()) {
+                    val chosen = if (isLandscape) {
+                        valid.maxByOrNull { it.width / it.height }
+                    } else {
+                        valid.minByOrNull { it.width / it.height }
+                    }
+                    if (chosen != null) return chosen.width to chosen.height
+                }
+            }
+            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+            val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+            val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            val w = (if (isLandscape && maxW > 0) maxW else minW).toFloat()
+            val h = (if (isLandscape && minH > 0) minH else maxH).toFloat()
+            if (w > 10f && h > 10f) return w to h
+        }
+        return 360f to (360f / safeAspect).coerceAtLeast(100f)
     }
 
     private fun resolveRenderSize(targetAspect: Float): Pair<Int, Int> {

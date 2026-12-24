@@ -9,6 +9,7 @@ import android.os.Environment
 import android.os.HardwarePropertiesManager
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import com.example.system.BatteryInfo
 import com.example.system.CpuTempResult
 import com.example.system.MetricSource
@@ -80,9 +81,25 @@ object DeviceTelemetryReader {
     @Volatile
     private var sysfsProbeExhausted: Boolean = false
 
+    internal const val STORAGE_CACHE_TTL_MS = 60_000L
+
+    @Volatile
+    private var cachedStorageInfo: StorageInfo? = null
+
+    @Volatile
+    private var cachedStorageAtElapsedMs: Long = -1L
+
+    private val storageCacheLock = Any()
+    private val storageStatFsReadCount = AtomicLong(0L)
+
+    @Volatile
+    internal var storageReaderForTests: (() -> StorageInfo?)? = null
+
     private val sysfsProbeCount = AtomicLong(0L)
 
     fun getSysfsProbeCount(): Long = sysfsProbeCount.get()
+
+    internal fun getStorageStatFsReadCount(): Long = storageStatFsReadCount.get()
 
     internal fun resetCachesForTests() {
         hpmSupported = true
@@ -90,6 +107,12 @@ object DeviceTelemetryReader {
         cachedThermalZoneLabel = ""
         sysfsProbeExhausted = false
         sysfsProbeCount.set(0L)
+        synchronized(storageCacheLock) {
+            cachedStorageInfo = null
+            cachedStorageAtElapsedMs = -1L
+        }
+        storageStatFsReadCount.set(0L)
+        storageReaderForTests = null
     }
 
     /**
@@ -114,7 +137,7 @@ object DeviceTelemetryReader {
         val cpu = readCpuTempCached(appCtx)
         val thermal = readThermalApiStatus(appCtx)
         val ram = readRamInfo(appCtx)
-        val storage = readStorageStats()
+        val storage = readStorageStatsCached()
         val bytesToGb = 1024f * 1024f * 1024f
         val now = System.currentTimeMillis()
         return DeviceTelemetrySnapshot(
@@ -235,7 +258,34 @@ object DeviceTelemetryReader {
         }.getOrNull()
     }
 
+    fun readStorageStatsCached(
+        maxAgeMs: Long = STORAGE_CACHE_TTL_MS,
+        nowElapsedMs: Long = SystemClock.elapsedRealtime()
+    ): StorageInfo? {
+        val safeMaxAge = maxAgeMs.coerceAtLeast(0L)
+        synchronized(storageCacheLock) {
+            val cached = cachedStorageInfo
+            val lastAt = cachedStorageAtElapsedMs
+            if (cached != null && lastAt >= 0L && (nowElapsedMs - lastAt) in 0L until safeMaxAge) {
+                return cached
+            }
+        }
+        val fresh = readStorageStats()
+        if (fresh != null) {
+            synchronized(storageCacheLock) {
+                cachedStorageInfo = fresh
+                cachedStorageAtElapsedMs = nowElapsedMs
+            }
+        }
+        return fresh ?: cachedStorageInfo
+    }
+
     fun readStorageStats(): StorageInfo? {
+        storageStatFsReadCount.incrementAndGet()
+        val testReader = storageReaderForTests
+        if (testReader != null) {
+            return testReader()
+        }
         return runCatching {
             val statFs = StatFs(Environment.getDataDirectory().path)
             val totalBytes = statFs.totalBytes
