@@ -433,16 +433,39 @@ internal class ComboHudWidgetHost(
         targetAspect: Float = 2.45f
     ): RemoteViews {
         val appContext = context.applicationContext
-        val (renderW, renderH) = resolveRenderSize(targetAspect)
-        val bitmap = renderBaseBitmap(
-            context = appContext,
-            state = state,
-            widthPx = renderW,
-            heightPx = renderH,
-            clockFlipProgress = 1f
-        )
+        val bitmap = if (usesNativeTelemetry && !state.customization.showWeatherSection) {
+            null
+        } else if (usesNativeTelemetry) {
+            val (w, h) = resolveNativeWeatherCardSize(state, targetAspect, highRes = false)
+            renderBaseBitmap(
+                context = appContext,
+                state = state,
+                widthPx = w,
+                heightPx = h,
+                clockFlipProgress = 1f
+            )
+        } else {
+            val (renderW, renderH) = resolveRenderSize(targetAspect)
+            renderBaseBitmap(
+                context = appContext,
+                state = state,
+                widthPx = renderW,
+                heightPx = renderH,
+                clockFlipProgress = 1f
+            )
+        }
+        val flipClockBitmap = if (usesNativeTelemetry && PanelPillNativeTelemetry.isFlipClockStyle(state)) {
+            PanelPillHudWidgetRenderer.renderFlipClockBitmap(appContext, state)
+        } else {
+            null
+        }
         return RemoteViews(appContext.packageName, layoutResId).apply {
-            setImageViewBitmap(R.id.hud_widget_image, bitmap)
+            if (bitmap != null) {
+                setImageViewBitmap(R.id.hud_widget_image, bitmap)
+            }
+            if (flipClockBitmap != null) {
+                setImageViewBitmap(R.id.hud_clock_flip_image, flipClockBitmap)
+            }
             if (usesNativeTelemetry) {
                 val safeAspect = targetAspect.coerceIn(1.55f, 2.95f)
                 val previewWidthDp = 360f
@@ -472,8 +495,13 @@ internal class ComboHudWidgetHost(
         val appContext = context.applicationContext
         val honorActive = HonorGlassMode.isActive(appContext)
         val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
-        val fallbackBitmap = if (renderedImageUri == null) {
-            val (renderW, renderH) = resolveRenderSize(targetAspect)
+        val needsWeatherBitmap = !usesNativeTelemetry || state.customization.showWeatherSection
+        val fallbackBitmap = if (renderedImageUri == null && needsWeatherBitmap) {
+            val (renderW, renderH) = if (usesNativeTelemetry) {
+                resolveNativeWeatherCardSize(state, targetAspect, highRes = false)
+            } else {
+                resolveRenderSize(targetAspect)
+            }
             renderBaseBitmap(
                 context = appContext,
                 state = state,
@@ -481,6 +509,15 @@ internal class ComboHudWidgetHost(
                 heightPx = renderH,
                 clockFlipProgress = clockFlipProgress,
                 suppressOuterGlass = honorActive
+            )
+        } else {
+            null
+        }
+        val flipClockBitmap = if (usesNativeTelemetry && PanelPillNativeTelemetry.isFlipClockStyle(state)) {
+            PanelPillHudWidgetRenderer.renderFlipClockBitmap(
+                context = appContext,
+                state = state,
+                clockFlipProgress = clockFlipProgress
             )
         } else {
             null
@@ -543,10 +580,13 @@ internal class ComboHudWidgetHost(
             if (honorActive) {
                 HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
             }
-            if (renderedImageUri != null) {
+            if (renderedImageUri != null && needsWeatherBitmap) {
                 setImageViewUri(R.id.hud_widget_image, renderedImageUri)
             } else if (fallbackBitmap != null) {
                 setImageViewBitmap(R.id.hud_widget_image, fallbackBitmap)
+            }
+            if (flipClockBitmap != null) {
+                setImageViewBitmap(R.id.hud_clock_flip_image, flipClockBitmap)
             }
             setOnClickPendingIntent(R.id.widget_root, openAppPending)
             setOnClickPendingIntent(R.id.hud_open_app_strip, openAppPending)
@@ -655,14 +695,23 @@ internal class ComboHudWidgetHost(
                 heightPx = heightPx,
                 clockFlipProgress = clockFlipProgress
             )
-            WidgetPresetStyle.PANEL_PILL_GLASS_5X2 -> PanelPillHudWidgetRenderer.renderBitmap(
-                context = context,
-                state = state,
-                widthPx = widthPx,
-                heightPx = heightPx,
-                clockFlipProgress = clockFlipProgress,
-                drawTelemetryContent = !usesNativeTelemetry
-            )
+            WidgetPresetStyle.PANEL_PILL_GLASS_5X2 -> if (usesNativeTelemetry) {
+                PanelPillHudWidgetRenderer.renderWeatherCardContentBitmap(
+                    context = context,
+                    state = state,
+                    widthPx = widthPx,
+                    heightPx = heightPx
+                )
+            } else {
+                PanelPillHudWidgetRenderer.renderBitmap(
+                    context = context,
+                    state = state,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    clockFlipProgress = clockFlipProgress,
+                    drawTelemetryContent = true
+                )
+            }
             else -> HudWidgetRenderer.renderBitmap(
                 context = context,
                 state = state,
@@ -683,8 +732,15 @@ internal class ComboHudWidgetHost(
         clockFlipProgress: Float,
         targetAspect: Float
     ): Uri? {
+        if (usesNativeTelemetry && !state.customization.showWeatherSection) {
+            return null
+        }
         return runCatching {
-            val (widthPx, heightPx) = resolveHighResRenderSize(appContext, targetAspect)
+            val (widthPx, heightPx) = if (usesNativeTelemetry) {
+                resolveNativeWeatherCardSize(state, targetAspect, highRes = true)
+            } else {
+                resolveHighResRenderSize(appContext, targetAspect)
+            }
             val bitmap = renderBaseBitmap(
                 context = appContext,
                 state = state,
@@ -754,8 +810,9 @@ internal class ComboHudWidgetHost(
             var fallbackBitmap: Bitmap? = null
             try {
                 if (usesNativeTelemetry) {
-                    val bitmapFallback = if (highResUri == null) {
-                        val (renderW, renderH) = resolveRenderSize(targetAspect)
+                    val needsWeatherBitmap = state.customization.showWeatherSection
+                    val bitmapFallback = if (highResUri == null && needsWeatherBitmap) {
+                        val (renderW, renderH) = resolveNativeWeatherCardSize(state, targetAspect, highRes = false)
                         renderBaseBitmap(
                             context = appContext,
                             state = state,
@@ -767,16 +824,28 @@ internal class ComboHudWidgetHost(
                     } else {
                         null
                     }
+                    val flipClockBitmap = if (PanelPillNativeTelemetry.isFlipClockStyle(state)) {
+                        PanelPillHudWidgetRenderer.renderFlipClockBitmap(
+                            context = appContext,
+                            state = state,
+                            clockFlipProgress = clockFlipProgress
+                        )
+                    } else {
+                        null
+                    }
                     for (appWidgetId in appWidgetIds) {
                         val (wDp, hDp) = resolveWidgetSizeDp(appContext, appWidgetManager, appWidgetId, targetAspect)
                         val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
                             if (honorActive) {
                                 HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
                             }
-                            if (highResUri != null) {
+                            if (highResUri != null && needsWeatherBitmap) {
                                 setImageViewUri(R.id.hud_widget_image, highResUri)
                             } else if (bitmapFallback != null) {
                                 setImageViewBitmap(R.id.hud_widget_image, bitmapFallback)
+                            }
+                            if (flipClockBitmap != null) {
+                                setImageViewBitmap(R.id.hud_clock_flip_image, flipClockBitmap)
                             }
                             PanelPillNativeTelemetry.applyFull(
                                 context = appContext,
@@ -793,6 +862,7 @@ internal class ComboHudWidgetHost(
                             appWidgetManager.partiallyUpdateAppWidget(appWidgetId, partialViews)
                         }
                     }
+                    flipClockBitmap?.let { if (!it.isRecycled) it.recycle() }
                 } else {
                     val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
                         if (honorActive) {
@@ -1066,9 +1136,36 @@ internal class ComboHudWidgetHost(
         targetAspect: Float,
         honorGlassActive: Boolean
     ): String {
-        val crDp = com.example.model.WidgetCornerRadius.clampDp(state.customization.widgetCornerRadiusDp)
+        val cfg = state.customization
+        val crDp = com.example.model.WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp)
         val wxIconNum = WeatherIcons.iconNumber(state.weatherCode, state.isDay)
-        return "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${state.customization.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp"
+        val base = "${preset.name}|${state.weatherEffect.name}|wx=$wxIconNum|${state.isDay}|ws=${cfg.showWeatherSection}|${(targetAspect * 100f).roundToInt()}|hg=$honorGlassActive|cr=$crDp"
+        if (!usesNativeTelemetry) return base
+        return "$base|h24=${state.use24Hour}|cs=${cfg.clockStyle.name}|sec=${cfg.showSeconds}|tabs=${cfg.showBatteryTab},${cfg.showTempTab},${cfg.showRamTab},${cfg.showStorageTab}|fs=${(cfg.fontScale * 100).roundToInt()}|sp=${(cfg.spacingScale * 100).roundToInt()}"
+    }
+
+    private fun resolveNativeWeatherCardSize(
+        state: HudTelemetryState,
+        targetAspect: Float,
+        highRes: Boolean
+    ): Pair<Int, Int> {
+        val cfg = state.customization
+        val hasRightGrid = cfg.showBatteryTab || cfg.showTempTab || cfg.showRamTab || cfg.showStorageTab
+        val safeWidgetAspect = targetAspect.coerceIn(1.55f, 2.95f)
+        val cardAspect = if (hasRightGrid) {
+            (safeWidgetAspect * (0.565f / 0.435f)).coerceIn(1.65f, 3.2f)
+        } else {
+            (safeWidgetAspect * 0.565f).coerceIn(0.95f, 2.1f)
+        }
+        return if (highRes) {
+            val widthPx = (if (hasRightGrid) 860 else 720).coerceIn(520, 1080)
+            val heightPx = (widthPx / cardAspect).roundToInt().coerceIn(240, 680)
+            widthPx to heightPx
+        } else {
+            val widthPx = 560
+            val heightPx = (widthPx / cardAspect).roundToInt().coerceIn(180, 520)
+            widthPx to heightPx
+        }
     }
 
     private fun resolveTargetAspect(

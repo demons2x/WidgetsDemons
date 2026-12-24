@@ -311,6 +311,117 @@ object PanelPillHudWidgetRenderer {
         return bitmap
     }
 
+    /**
+     * Renders ONLY the weather card interior (static 3D scene, big temperature, high/low pills,
+     * location • condition, and secondary metrics row) onto a transparent canvas with NO outer
+     * shell and NO card border. The native [R.id.hud_weather_hotspot] container supplies the
+     * Liquid Glass card background so positioning stays aligned at any launcher size.
+     */
+    @Synchronized
+    fun renderWeatherCardContentBitmap(
+        context: Context,
+        state: HudTelemetryState,
+        widthPx: Int = 560,
+        heightPx: Int = 270
+    ): Bitmap {
+        val safeW = widthPx.coerceIn(220, 1280)
+        val safeH = heightPx.coerceIn(120, 900)
+        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val prevFilter = canvas.drawFilter
+        canvas.drawFilter = crispDrawFilter
+
+        val fonts = HudFonts.load(context)
+        HtcWeatherAssets.ensureLoaded(context)
+        HtcWeatherAssets.preloadForEffect(
+            context = context,
+            effect = state.weatherEffect,
+            isDay = state.isDay,
+            wmoCode = state.weatherCode
+        )
+
+        // Map card pixels onto the same logical coordinate proportions as drawWeatherCard()
+        val aspect = (safeW.toFloat() / safeH.toFloat()).coerceIn(0.85f, 3.2f)
+        val cardH = 320f
+        val cardW = (cardH * aspect).coerceIn(360f, 1020f)
+        val scale = min(safeW / cardW, safeH / cardH)
+        val offX = (safeW - cardW * scale) * 0.5f
+        val offY = (safeH - cardH * scale) * 0.5f
+
+        val cardRect = RectF(0f, 0f, cardW, cardH)
+        val sceneCx = cardRect.left + cardRect.width() * 0.215f
+        val sceneCy = cardRect.centerY() - 6f
+        val sceneScale = min(cardRect.width() * 0.34f, cardRect.height() * 0.86f)
+            .let { (it / 235f).coerceIn(0.88f, 1.48f) }
+
+        canvas.save()
+        canvas.translate(offX, offY)
+        canvas.scale(scale, scale)
+        drawWeatherCardContent(
+            canvas = canvas,
+            w = cardRect,
+            state = state,
+            fonts = fonts,
+            sceneCx = sceneCx,
+            sceneCy = sceneCy,
+            sceneScale = sceneScale,
+            includeWeatherScene = true
+        )
+        canvas.restore()
+        canvas.drawFilter = prevFilter
+        return bitmap
+    }
+
+    /**
+     * Renders ONLY the 3D flip clock tiles and colon dots onto a transparent canvas for
+     * HTC_FLIP / FLIP_ANIMATED clock styles inside the proportional clock slot.
+     */
+    @Synchronized
+    fun renderFlipClockBitmap(
+        context: Context,
+        state: HudTelemetryState,
+        widthPx: Int = 440,
+        heightPx: Int = 200,
+        clockFlipProgress: Float = 1f
+    ): Bitmap {
+        val safeW = widthPx.coerceIn(180, 960)
+        val safeH = heightPx.coerceIn(90, 480)
+        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val prevFilter = canvas.drawFilter
+        canvas.drawFilter = crispDrawFilter
+
+        val fonts = HudFonts.load(context)
+        val hourPair = state.hourText.padStart(2, '0').take(2)
+        val minPair = state.minuteText.padStart(2, '0').take(2)
+        val oldH = state.prevHourText.ifBlank { hourPair }.padStart(2, '0').take(2)
+        val oldM = state.prevMinuteText.ifBlank { minPair }.padStart(2, '0').take(2)
+        val effProg = if (state.customization.clockStyle == ClockStyle.HTC_FLIP) 1f else clockFlipProgress
+
+        val logicalH = 220f
+        val logicalW = (logicalH * (safeW.toFloat() / safeH.toFloat())).coerceIn(360f, 640f)
+        val scale = min(safeW / logicalW, safeH / logicalH)
+        val offX = (safeW - logicalW * scale) * 0.5f
+        val offY = (safeH - logicalH * scale) * 0.5f
+
+        val padX = 12f
+        val padY = 10f
+        val colonGap = 28f
+        val tileW = ((logicalW - padX * 2f - colonGap) * 0.5f).coerceAtLeast(100f)
+        val tileH = (logicalH - padY * 2f).coerceAtLeast(100f)
+
+        canvas.save()
+        canvas.translate(offX, offY)
+        canvas.scale(scale, scale)
+        drawFlipTile(canvas, padX, padY, tileW, tileH, oldH, hourPair, effProg, fonts, state, 0f)
+        LiquidGlassEffects.drawLiquidGlassColonDot(canvas, padX + tileW + colonGap * 0.5f, padY + tileH * 0.36f, 8.5f)
+        LiquidGlassEffects.drawLiquidGlassColonDot(canvas, padX + tileW + colonGap * 0.5f, padY + tileH * 0.64f, 8.5f)
+        drawFlipTile(canvas, padX + tileW + colonGap, padY, tileW, tileH, oldM, minPair, effProg, fonts, state, 0f)
+        canvas.restore()
+        canvas.drawFilter = prevFilter
+        return bitmap
+    }
+
 
 
     @Synchronized
@@ -625,34 +736,56 @@ object PanelPillHudWidgetRenderer {
 
         canvas.save()
         canvas.clipPath(weatherPath)
+        drawWeatherCardContent(
+            canvas = canvas,
+            w = w,
+            state = state,
+            fonts = fonts,
+            sceneCx = layout.sceneCx,
+            sceneCy = layout.sceneCy,
+            sceneScale = layout.sceneScale,
+            includeWeatherScene = includeWeatherScene
+        )
+        canvas.restore()
+    }
+
+    private fun drawWeatherCardContent(
+        canvas: Canvas,
+        w: RectF,
+        state: HudTelemetryState,
+        fonts: HudFonts,
+        sceneCx: Float,
+        sceneCy: Float,
+        sceneScale: Float,
+        includeWeatherScene: Boolean
+    ) {
         if (includeWeatherScene) {
             WeatherAnimationEngine.drawWeatherScene(
                 canvas = canvas,
-                cx = layout.sceneCx,
-                cy = layout.sceneCy,
+                cx = sceneCx,
+                cy = sceneCy,
                 effect = state.weatherEffect,
                 isDay = state.isDay,
-                scaleMultiplier = layout.sceneScale,
+                scaleMultiplier = sceneScale,
                 wmoCode = state.weatherCode
             )
         }
-        canvas.restore()
 
         // Right-side temperature, solid ↑ / ↓ pills, location • condition, and secondary metrics row
         val fontScale = state.customization.fontScale.coerceIn(0.85f, 1.15f)
         val infoLeft = w.left + w.width() * 0.405f
         val infoRight = w.right - 28f
-        val infoMaxW = (infoRight - infoLeft).coerceAtLeast(250f)
+        val infoMaxW = (infoRight - infoLeft).coerceAtLeast(180f)
 
-        val pillW = 128f
-        val pillH = 44f
-        val tempMaxW = (infoMaxW - pillW - 18f).coerceAtLeast(120f)
+        val pillW = (infoMaxW * 0.28f).coerceIn(88f, 128f)
+        val pillH = (w.height() * 0.14f).coerceIn(34f, 44f)
+        val tempMaxW = (infoMaxW - pillW - 16f).coerceAtLeast(90f)
         val tempText = state.currentTempC?.let { "${formatTemp(it, state.useFahrenheit)}°" } ?: "--°"
 
         pText.reset()
         pText.flags = CRISP_TEXT_FLAGS
         pText.color = Color.WHITE
-        pText.textSize = (132f * fontScale).coerceIn(92f, 150f)
+        pText.textSize = (min(132f, w.height() * 0.42f) * fontScale).coerceIn(76f, 150f)
         pText.typeface = fonts.chakra
         pText.textAlign = Paint.Align.LEFT
         val rawTempW = pText.measureText(tempText)
@@ -668,7 +801,7 @@ object PanelPillHudWidgetRenderer {
         pText.clearShadowLayer()
 
         // Solid Coral-Red ↑ and Mint-Green ↓ Pills stacked vertically to the right of main temperature
-        val pillsLeft = (infoLeft + tempW + 18f).coerceAtMost(infoRight - pillW)
+        val pillsLeft = (infoLeft + tempW + 14f).coerceAtMost(infoRight - pillW)
         val hiText = state.highTempC?.let { "↑ ${formatTemp(it, state.useFahrenheit)}°" } ?: "↑ --"
         val loText = state.lowTempC?.let { "↓ ${formatTemp(it, state.useFahrenheit)}°" } ?: "↓ --"
 

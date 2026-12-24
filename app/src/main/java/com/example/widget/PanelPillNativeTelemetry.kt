@@ -9,17 +9,23 @@ import android.view.View
 import android.widget.RemoteViews
 import com.example.R
 import com.example.graphics.ConditionalRenderingEngine.StateField
+import com.example.model.ClockStyle
 import com.example.model.HudTelemetryMetrics
 import com.example.model.HudTelemetryState
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Native RemoteViews telemetry overlay & per-widget diffing for PANEL_PILL_GLASS_5X2 ONLY.
+ * Native RemoteViews binder & per-widget diffing for PANEL_PILL_GLASS_5X2 ONLY.
  *
- * - Keeps battery, temperature, RAM, and storage in native ProgressBar + TextView widgets.
- * - Remembers last-sent field values per appWidgetId so telemetry-only updates emit ONLY
+ * - Shares one proportional LinearLayout skeleton across clock (TextClock), date/location,
+ *   refresh capsule, weather card, and 2x2 telemetry cards so views stay aligned at ANY actual
+ *   launcher size. Never derives view positions or card padding from reported widget size.
+ * - Remembers last-sent telemetry values per appWidgetId so telemetry-only updates emit ONLY
  *   changed fields via [android.appwidget.AppWidgetManager.partiallyUpdateAppWidget].
  * - Emits zero IPC when no rendered telemetry field changed.
  * - Never affects the other 11 widget providers.
@@ -63,9 +69,25 @@ internal object PanelPillNativeTelemetry {
     private val RAM_SPEC_COLOR = Color.parseColor("#F4E5FF")
     private val STORAGE_ACCENT = Color.parseColor("#24CEFF")
     private val STORAGE_SPEC_COLOR = Color.parseColor("#DCF9FF")
+    private val REFRESH_IDLE_ICON_COLOR = Color.parseColor("#FFE2E8F0")
 
     fun isTelemetryOnlyChange(changedFields: Set<StateField>): Boolean {
         return changedFields.isNotEmpty() && changedFields.all { it in TELEMETRY_ONLY_FIELDS }
+    }
+
+    fun isFlipClockStyle(state: HudTelemetryState): Boolean {
+        return state.customization.clockStyle == ClockStyle.HTC_FLIP ||
+            state.customization.clockStyle == ClockStyle.FLIP_ANIMATED
+    }
+
+    fun resolveClockFormatPattern(state: HudTelemetryState): String {
+        val showSeconds = state.customization.showSeconds
+        return when {
+            state.use24Hour && showSeconds -> "HH:mm:ss"
+            state.use24Hour -> "HH:mm"
+            showSeconds -> "hh:mm:ss"
+            else -> "hh:mm"
+        }
     }
 
     fun hasCommittedStateForAll(appWidgetIds: IntArray): Boolean {
@@ -146,8 +168,11 @@ internal object PanelPillNativeTelemetry {
     }
 
     /**
-     * Populates tile geometry + ALL 4 native telemetry views on a full RemoteViews update
-     * (never leaves fields blank or stale after updateAppWidget / process restart / reboot).
+     * Populates proportional visibility, spacing, TextClock format, left-column text,
+     * and all 4 native telemetry views on a full RemoteViews update.
+     *
+     * Positioning is strictly defined by XML LinearLayout weights and small symmetric dp gaps.
+     * [widgetWidthDp] / [widgetHeightDp] are used ONLY to gently clamp font sizes.
      */
     fun applyFull(
         context: Context,
@@ -157,25 +182,156 @@ internal object PanelPillNativeTelemetry {
         widgetHeightDp: Float,
         appWidgetId: Int? = null
     ) {
+        val cfg = state.customization
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        val safeWidthDp = widgetWidthDp.coerceAtLeast(120f)
-        val safeHeightDp = widgetHeightDp.coerceAtLeast(60f)
-        val containerWPx = (safeWidthDp * density).roundToInt().coerceAtLeast(1)
-        val containerHPx = (safeHeightDp * density).roundToInt().coerceAtLeast(1)
-        val layout = PanelPillHudWidgetRenderer.computeNativeTelemetryLayout(
-            state = state,
-            containerWidth = containerWPx.toFloat(),
-            containerHeight = containerHPx.toFloat()
-        )
+        val spacing = cfg.spacingScale.coerceIn(0.85f, 1.15f)
+        val fontScale = cfg.fontScale.coerceIn(0.85f, 1.15f)
+
+        val safeWidthDp = widgetWidthDp.coerceAtLeast(160f)
+        val safeHeightDp = widgetHeightDp.coerceAtLeast(80f)
+        val sizeFactor = min(safeWidthDp / 360f, safeHeightDp / 148f).coerceIn(0.84f, 1.12f)
+        val effectiveScale = (sizeFactor * fontScale).coerceIn(0.78f, 1.18f)
+
         val desired = computeDesiredState(state)
-        val hasAnyTile = layout.tiles.isNotEmpty()
+        val showBattery = desired.battery.visible
+        val showTemp = desired.temp.visible
+        val showRam = desired.ram.visible
+        val showStorage = desired.storage.visible
+        val showTopRow = showBattery || showTemp
+        val showBottomRow = showRam || showStorage
+        val hasAnyTile = showTopRow || showBottomRow
+        val showWeather = cfg.showWeatherSection
+        val hasRightColumn = showWeather || hasAnyTile
+
+        // 1. Symmetric spacingScale-based outer padding & gaps (independent of reported size)
+        val outerPadX = (10f * spacing * density).roundToInt().coerceIn(4, 36)
+        val outerPadY = (6f * spacing * density).roundToInt().coerceIn(3, 28)
+        views.setViewPadding(R.id.hud_native_content, outerPadX, outerPadY, outerPadX, outerPadY)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val colGapDp = (8f * spacing).coerceIn(5f, 12f)
+            val rightGapDp = (4f * spacing).coerceIn(2.5f, 8f)
+            val cardGapDp = (4f * spacing).coerceIn(2.5f, 8f)
+            views.setViewLayoutWidth(R.id.hud_col_gap, colGapDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(R.id.hud_right_gap, rightGapDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(R.id.hud_telemetry_row_gap, cardGapDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutWidth(R.id.hud_row_top_gap, cardGapDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutWidth(R.id.hud_row_bottom_gap, cardGapDp, TypedValue.COMPLEX_UNIT_DIP)
+        }
+
+        // 2. Proportional container visibilities (0..4 tabs + optional weather section)
+        views.setViewVisibility(R.id.hud_col_gap, if (hasRightColumn) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_right_column, if (hasRightColumn) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_weather_hotspot, if (showWeather) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_right_gap, if (showWeather && hasAnyTile) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.hud_native_telemetry_layer, if (hasAnyTile) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_telemetry_row_top, if (showTopRow) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_row_top_gap, if (showBattery && showTemp) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_telemetry_row_bottom, if (showBottomRow) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_row_bottom_gap, if (showRam && showStorage) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.hud_telemetry_row_gap, if (showTopRow && showBottomRow) View.VISIBLE else View.GONE)
+
+        // 3. Left Zone: Native TextClock (follows app 12h/24h & system timezone automatically)
+        val flipClock = isFlipClockStyle(state)
+        if (flipClock) {
+            views.setViewVisibility(R.id.hud_native_clock, View.GONE)
+            views.setViewVisibility(R.id.hud_clock_flip_image, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.hud_native_clock, View.VISIBLE)
+            views.setViewVisibility(R.id.hud_clock_flip_image, View.GONE)
+            val pattern = resolveClockFormatPattern(state)
+            views.setCharSequence(R.id.hud_native_clock, "setFormat12Hour", pattern)
+            views.setCharSequence(R.id.hud_native_clock, "setFormat24Hour", pattern)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                val legacySp = (if (cfg.showSeconds) 36f else 48f) * effectiveScale
+                views.setTextViewTextSize(
+                    R.id.hud_native_clock,
+                    TypedValue.COMPLEX_UNIT_SP,
+                    legacySp.coerceIn(26f, 60f)
+                )
+            }
+        }
+
+        // 4. Left Zone: Date, lunar + location, and bottom sync/refresh pill
+        // On API 26+, XML autoSizeTextType="uniform" handles date & refresh text dynamically
+        // against the ACTUAL launcher width so we avoid calling setTextViewTextSize on them.
+        val subDateSp = (8.5f * effectiveScale).coerceIn(7.0f, 10.5f)
+        views.setTextViewText(R.id.hud_date_gregorian, state.gregorianDateText)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            views.setTextViewTextSize(
+                R.id.hud_date_gregorian,
+                TypedValue.COMPLEX_UNIT_SP,
+                (11.5f * effectiveScale).coerceIn(9.0f, 13.5f)
+            )
+        }
+
+        val showLunar = cfg.showLunarDate && state.lunarDateText.isNotBlank()
+        if (showLunar) {
+            views.setViewVisibility(R.id.hud_date_lunar, View.VISIBLE)
+            views.setTextViewText(R.id.hud_date_lunar, "${state.lunarDateText} • ")
+            views.setTextViewTextSize(R.id.hud_date_lunar, TypedValue.COMPLEX_UNIT_SP, subDateSp)
+        } else {
+            views.setViewVisibility(R.id.hud_date_lunar, View.GONE)
+            views.setTextViewText(R.id.hud_date_lunar, "")
+        }
+
+        val hasLocation = state.locationName.isNotBlank()
+        views.setViewVisibility(R.id.hud_date_pin_icon, if (hasLocation) View.VISIBLE else View.GONE)
+        views.setTextViewText(R.id.hud_date_location, state.locationName)
+        views.setTextViewTextSize(R.id.hud_date_location, TypedValue.COMPLEX_UNIT_SP, subDateSp)
+
+        val syncStampMillis = if (state.weatherUpdatedAtMillis > 0L) {
+            state.weatherUpdatedAtMillis
+        } else {
+            state.lastUpdatedMillis
+        }
+        val updatedTimeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(syncStampMillis))
+        val topStatusText = "Cập nhật lúc $updatedTimeStr"
+        val subStatusText = if (state.isWeatherLoading) {
+            "Đang đồng bộ • ${state.locationName}"
+        } else {
+            "${state.weatherSource.label} • ${state.locationName}"
+        }
+        views.setTextViewText(R.id.hud_refresh_title, topStatusText)
+        views.setTextViewText(R.id.hud_refresh_sub, subStatusText)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            views.setTextViewTextSize(
+                R.id.hud_refresh_title,
+                TypedValue.COMPLEX_UNIT_SP,
+                (9.0f * effectiveScale).coerceIn(7.5f, 10.5f)
+            )
+            views.setTextViewTextSize(
+                R.id.hud_refresh_sub,
+                TypedValue.COMPLEX_UNIT_SP,
+                (7.0f * effectiveScale).coerceIn(6.0f, 8.5f)
+            )
+        }
+        views.setInt(
+            R.id.hud_refresh_icon,
+            "setColorFilter",
+            if (state.isWeatherLoading) cfg.accentColorArgb else REFRESH_IDLE_ICON_COLOR
+        )
+
+        // 5. Right bottom telemetry tiles (clamped sizes, strictly proportional bounds)
+        val singleRow = showTopRow != showBottomRow
+        val tallTile = !showWeather || singleRow
+        val valTextSp = (if (tallTile) 10.0f else 9.0f) * effectiveScale
+        val titleTextSp = (if (tallTile) 8.2f else 7.2f) * effectiveScale
+        val specTextSp = (if (tallTile) 7.4f else 6.4f) * effectiveScale
+        val clampedValSp = valTextSp.coerceIn(7.5f, 11.5f)
+        val clampedTitleSp = titleTextSp.coerceIn(6.5f, 9.5f)
+        val clampedSpecSp = specTextSp.coerceIn(5.8f, 8.5f)
+        val barHeightDp = when {
+            !showWeather && singleRow -> 23f
+            tallTile -> 20f
+            else -> 15.5f
+        }.let { (it * sizeFactor).coerceIn(14f, 24f) }
+        val iconSizeDp = (barHeightDp * 0.56f).coerceIn(8.5f, 13f)
+        val tilePadX = (6f * spacing * density).roundToInt().coerceIn(2, 24)
+        val tilePadY = (1.5f * spacing * density).roundToInt().coerceIn(1, 10)
 
         applyFullTile(
             views = views,
-            bounds = layout.tiles[0],
-            containerWPx = containerWPx,
-            containerHPx = containerHPx,
             tile = desired.battery,
             wrapId = R.id.hud_tile_battery_wrap,
             innerId = R.id.hud_tile_battery_inner,
@@ -184,14 +340,18 @@ internal object PanelPillNativeTelemetry {
             valId = R.id.hud_val_battery,
             titleId = R.id.hud_title_battery,
             specId = R.id.hud_spec_battery,
+            tilePadX = tilePadX,
+            tilePadY = tilePadY,
+            barHeightDp = barHeightDp,
+            iconSizeDp = iconSizeDp,
+            valTextSp = clampedValSp,
+            titleTextSp = clampedTitleSp,
+            specTextSp = clampedSpecSp,
             dynamicTint = true,
             batteryIcon = true
         )
         applyFullTile(
             views = views,
-            bounds = layout.tiles[1],
-            containerWPx = containerWPx,
-            containerHPx = containerHPx,
             tile = desired.temp,
             wrapId = R.id.hud_tile_temp_wrap,
             innerId = R.id.hud_tile_temp_inner,
@@ -200,14 +360,18 @@ internal object PanelPillNativeTelemetry {
             valId = R.id.hud_val_temp,
             titleId = R.id.hud_title_temp,
             specId = R.id.hud_spec_temp,
+            tilePadX = tilePadX,
+            tilePadY = tilePadY,
+            barHeightDp = barHeightDp,
+            iconSizeDp = iconSizeDp,
+            valTextSp = clampedValSp,
+            titleTextSp = clampedTitleSp,
+            specTextSp = clampedSpecSp,
             dynamicTint = true,
             batteryIcon = false
         )
         applyFullTile(
             views = views,
-            bounds = layout.tiles[2],
-            containerWPx = containerWPx,
-            containerHPx = containerHPx,
             tile = desired.ram,
             wrapId = R.id.hud_tile_ram_wrap,
             innerId = R.id.hud_tile_ram_inner,
@@ -216,14 +380,18 @@ internal object PanelPillNativeTelemetry {
             valId = R.id.hud_val_ram,
             titleId = R.id.hud_title_ram,
             specId = R.id.hud_spec_ram,
+            tilePadX = tilePadX,
+            tilePadY = tilePadY,
+            barHeightDp = barHeightDp,
+            iconSizeDp = iconSizeDp,
+            valTextSp = clampedValSp,
+            titleTextSp = clampedTitleSp,
+            specTextSp = clampedSpecSp,
             dynamicTint = false,
             batteryIcon = false
         )
         applyFullTile(
             views = views,
-            bounds = layout.tiles[3],
-            containerWPx = containerWPx,
-            containerHPx = containerHPx,
             tile = desired.storage,
             wrapId = R.id.hud_tile_storage_wrap,
             innerId = R.id.hud_tile_storage_inner,
@@ -232,6 +400,13 @@ internal object PanelPillNativeTelemetry {
             valId = R.id.hud_val_storage,
             titleId = R.id.hud_title_storage,
             specId = R.id.hud_spec_storage,
+            tilePadX = tilePadX,
+            tilePadY = tilePadY,
+            barHeightDp = barHeightDp,
+            iconSizeDp = iconSizeDp,
+            valTextSp = valTextSp,
+            titleTextSp = titleTextSp,
+            specTextSp = specTextSp,
             dynamicTint = false,
             batteryIcon = false
         )
@@ -327,9 +502,6 @@ internal object PanelPillNativeTelemetry {
 
     private fun applyFullTile(
         views: RemoteViews,
-        bounds: PanelPillHudWidgetRenderer.NativeTileBounds?,
-        containerWPx: Int,
-        containerHPx: Int,
         tile: SentTileState,
         wrapId: Int,
         innerId: Int,
@@ -338,44 +510,31 @@ internal object PanelPillNativeTelemetry {
         valId: Int,
         titleId: Int,
         specId: Int,
+        tilePadX: Int,
+        tilePadY: Int,
+        barHeightDp: Float,
+        iconSizeDp: Float,
+        valTextSp: Float,
+        titleTextSp: Float,
+        specTextSp: Float,
         dynamicTint: Boolean,
         batteryIcon: Boolean
     ) {
-        if (!tile.visible || bounds == null) {
+        if (!tile.visible) {
             views.setViewVisibility(wrapId, View.GONE)
             return
         }
         views.setViewVisibility(wrapId, View.VISIBLE)
+        views.setViewPadding(innerId, tilePadX, tilePadY, tilePadX, tilePadY)
 
-        val padLeft = (bounds.leftNorm * containerWPx).roundToInt().coerceIn(0, containerWPx)
-        val padTop = (bounds.topNorm * containerHPx).roundToInt().coerceIn(0, containerHPx)
-        val padRight = ((1f - bounds.rightNorm) * containerWPx).roundToInt().coerceIn(0, containerWPx)
-        val padBottom = ((1f - bounds.bottomNorm) * containerHPx).roundToInt().coerceIn(0, containerHPx)
-        views.setViewPadding(wrapId, padLeft, padTop, padRight, padBottom)
-
-        val tileWPx = (containerWPx - padLeft - padRight).coerceAtLeast(1)
-        val tileHPx = (containerHPx - padTop - padBottom).coerceAtLeast(1)
-        val innerPadX = (tileWPx * bounds.barPadXFraction).roundToInt().coerceIn(2, 64)
-        views.setViewPadding(innerId, innerPadX, 0, innerPadX, 0)
-
-        val barHPx = (tileHPx * bounds.barHeightFraction).roundToInt().coerceIn(14, 120)
-        val valTextPx = (bounds.valTextSizeLogical * bounds.scaleToLogical).coerceIn(10f, 64f)
-        val rowTextPx = (bounds.rowTextSizeLogical * bounds.scaleToLogical).coerceIn(9f, 48f)
-        val specTextPx = (rowTextPx * 0.94f).coerceIn(8.5f, 44f)
-
-        views.setTextViewTextSize(valId, TypedValue.COMPLEX_UNIT_PX, valTextPx)
-        views.setTextViewTextSize(titleId, TypedValue.COMPLEX_UNIT_PX, rowTextPx)
-        views.setTextViewTextSize(specId, TypedValue.COMPLEX_UNIT_PX, specTextPx)
+        views.setTextViewTextSize(valId, TypedValue.COMPLEX_UNIT_SP, valTextSp)
+        views.setTextViewTextSize(titleId, TypedValue.COMPLEX_UNIT_SP, titleTextSp)
+        views.setTextViewTextSize(specId, TypedValue.COMPLEX_UNIT_SP, specTextSp)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            views.setViewLayoutHeight(gaugeId, barHPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-            val iconSizePx = (barHPx * 0.56f).roundToInt().coerceIn(10, 48)
-            views.setViewLayoutWidth(iconId, iconSizePx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-            views.setViewLayoutHeight(iconId, iconSizePx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-            val iconMarginStart = (barHPx * 0.34f).roundToInt().coerceIn(4, 28)
-            views.setViewLayoutMargin(iconId, RemoteViews.MARGIN_START, iconMarginStart.toFloat(), TypedValue.COMPLEX_UNIT_PX)
-            val valMarginEnd = (barHPx * 0.34f).roundToInt().coerceIn(4, 28)
-            views.setViewLayoutMargin(valId, RemoteViews.MARGIN_END, valMarginEnd.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+            views.setViewLayoutHeight(gaugeId, barHeightDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutWidth(iconId, iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+            views.setViewLayoutHeight(iconId, iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
         }
 
         views.setProgressBar(gaugeId, PROGRESS_MAX, tile.progress, false)

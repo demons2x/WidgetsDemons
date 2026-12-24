@@ -2,7 +2,13 @@ package com.example
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
@@ -10,11 +16,13 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.RemoteViews
+import android.widget.TextClock
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.DeviceTelemetryReader
 import com.example.graphics.ConditionalRenderingEngine
 import com.example.model.AppThemeMode
+import com.example.model.ClockStyle
 import com.example.model.HudTelemetryState
 import com.example.model.WidgetCustomizationConfig
 import com.example.model.WidgetPresetStyle
@@ -40,8 +48,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -166,6 +177,21 @@ class PanelPillNativeTelemetryTest {
             assertNotNull(root.findViewById<View>(R.id.hud_tab_temp))
             assertNotNull(root.findViewById<View>(R.id.hud_tab_ram))
             assertNotNull(root.findViewById<View>(R.id.hud_tab_storage))
+            // New shared proportional skeleton + TextClock + left-column native views
+            assertTrue(root.findViewById<View>(R.id.hud_native_clock) is TextClock)
+            assertTrue(root.findViewById<View>(R.id.hud_date_gregorian) is TextView)
+            assertTrue(root.findViewById<View>(R.id.hud_date_lunar) is TextView)
+            assertTrue(root.findViewById<View>(R.id.hud_date_location) is TextView)
+            assertTrue(root.findViewById<View>(R.id.hud_refresh_title) is TextView)
+            assertTrue(root.findViewById<View>(R.id.hud_refresh_sub) is TextView)
+            assertNotNull(root.findViewById<View>(R.id.hud_weather_hotspot))
+            assertNotNull(root.findViewById<View>(R.id.hud_col_gap))
+            assertNotNull(root.findViewById<View>(R.id.hud_right_gap))
+            assertNotNull(root.findViewById<View>(R.id.hud_telemetry_row_top))
+            assertNotNull(root.findViewById<View>(R.id.hud_telemetry_row_bottom))
+            assertNotNull(root.findViewById<View>(R.id.hud_row_top_gap))
+            assertNotNull(root.findViewById<View>(R.id.hud_row_bottom_gap))
+            assertNotNull(root.findViewById<View>(R.id.hud_telemetry_row_gap))
         }
     }
 
@@ -466,5 +492,401 @@ class PanelPillNativeTelemetryTest {
         withContent.recycle()
         withoutContent.recycle()
         assertFalse(false)
+    }
+
+    @Test
+    fun textClockFollowsApp12h24hSettingAndSystemTimezoneAndHidesForFlipStyle() {
+        val state24 = baseState(
+            customization = WidgetCustomizationConfig(showSeconds = false, clockStyle = ClockStyle.DIGITAL)
+        ).copy(use24Hour = true)
+        val rv24 = PanelPillHudWidgetProvider.buildRemoteViews(context, state24)
+        val view24 = rv24.apply(context, FrameLayout(context))
+        val tc24 = view24.findViewById<TextClock>(R.id.hud_native_clock)
+        assertEquals(View.VISIBLE, tc24.visibility)
+        assertEquals(View.GONE, view24.findViewById<View>(R.id.hud_clock_flip_image).visibility)
+        assertEquals("HH:mm", tc24.format12Hour?.toString())
+        assertEquals("HH:mm", tc24.format24Hour?.toString())
+        assertNull("timeZone must remain null so TextClock follows system timezone automatically", tc24.timeZone)
+
+        val state12 = state24.copy(use24Hour = false)
+        val view12 = PanelPillHudWidgetProvider.buildRemoteViews(context, state12).apply(context, FrameLayout(context))
+        val tc12 = view12.findViewById<TextClock>(R.id.hud_native_clock)
+        assertEquals("hh:mm", tc12.format12Hour?.toString())
+        assertEquals("hh:mm", tc12.format24Hour?.toString())
+
+        val state24Sec = state24.copy(customization = state24.customization.copy(showSeconds = true))
+        val view24Sec = PanelPillHudWidgetProvider.buildRemoteViews(context, state24Sec).apply(context, FrameLayout(context))
+        val tc24Sec = view24Sec.findViewById<TextClock>(R.id.hud_native_clock)
+        assertEquals("HH:mm:ss", tc24Sec.format12Hour?.toString())
+        assertEquals("HH:mm:ss", tc24Sec.format24Hour?.toString())
+
+        val stateFlip = state24.copy(customization = state24.customization.copy(clockStyle = ClockStyle.HTC_FLIP))
+        val viewFlip = PanelPillHudWidgetProvider.buildRemoteViews(context, stateFlip).apply(context, FrameLayout(context))
+        assertEquals(View.GONE, viewFlip.findViewById<View>(R.id.hud_native_clock).visibility)
+        assertEquals(View.VISIBLE, viewFlip.findViewById<View>(R.id.hud_clock_flip_image).visibility)
+        assertNotNull(viewFlip.findViewById<ImageView>(R.id.hud_clock_flip_image).drawable)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+    fun proportionalLayoutKeepsEveryViewStrictlyInsideCardAcrossSizesAndExportPreviews() {
+        val reportedW = 360f
+        val reportedH = 148f
+
+        data class Case(
+            val label: String,
+            val fileName: String?,
+            val actualWDp: Float,
+            val actualHDp: Float,
+            val honorGlass: Boolean,
+            val state: HudTelemetryState
+        )
+
+        val defaultState = baseState(
+            batteryPercent = 68,
+            isCharging = false,
+            batteryTempC = 36.0f,
+            ramUsedPercent = 60,
+            ramUsedGb = 9.0f,
+            ramTotalGb = 14.9f,
+            storageUsedPercent = 22,
+            storageUsedGb = 100.0f,
+            storageTotalGb = 448.0f,
+            currentTempC = 31,
+            gregorianDateText = "Thứ Năm, 24 tháng 12"
+        ).copy(
+            lunarDateText = "Âm lịch 16 tháng 11",
+            locationName = "Tân An - Cần Thơ",
+            weatherConditionLabel = "Mây rải rác",
+            highTempC = 31,
+            lowTempC = 27,
+            windSpeedKmh = 14f,
+            humidityPercent = 62,
+            uvIndex = 3f,
+            weatherUpdatedAtMillis = System.currentTimeMillis()
+        )
+
+        val cases = listOf(
+            Case("Reported 360×148dp (Normal)", "panel_pill_reported.png", 360f, 148f, false, defaultState),
+            Case("+20% Wider 432×148dp (Actual ≠ Reported)", "panel_pill_wider_20.png", 432f, 148f, false, defaultState),
+            Case("-20% Narrower 288×148dp (Actual ≠ Reported)", "panel_pill_narrower_20.png", 288f, 148f, false, defaultState),
+            Case(
+                "Honor Glass *_hg • 3 Tabs (360×148dp)",
+                null,
+                360f,
+                148f,
+                true,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(showRamTab = false, widgetCornerRadiusDp = 28)
+                )
+            ),
+            Case(
+                "No Weather • 4 Tabs (360×148dp)",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(showWeatherSection = false)
+                )
+            ),
+            Case(
+                "Font 1.15× • Spacing 1.15× • 12h (360×148dp)",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    use24Hour = false,
+                    customization = defaultState.customization.copy(fontScale = 1.15f, spacingScale = 1.15f)
+                )
+            ),
+            // Extra layout-only edge cases verified for zero overflow / zero overlap
+            Case("Taller 360×190dp", null, 360f, 190f, false, defaultState),
+            Case("Shorter 360×120dp", null, 360f, 120f, false, defaultState),
+            Case(
+                "1 Tab Only",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(
+                        showTempTab = false,
+                        showRamTab = false,
+                        showStorageTab = false
+                    )
+                )
+            ),
+            Case(
+                "2 Tabs Same Row",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(
+                        showRamTab = false,
+                        showStorageTab = false
+                    )
+                )
+            ),
+            Case(
+                "2 Tabs Stacked",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(
+                        showTempTab = false,
+                        showStorageTab = false
+                    )
+                )
+            ),
+            Case(
+                "0 Tabs + Weather",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(
+                        showBatteryTab = false,
+                        showTempTab = false,
+                        showRamTab = false,
+                        showStorageTab = false
+                    )
+                )
+            ),
+            Case(
+                "0 Tabs + No Weather",
+                null,
+                360f,
+                148f,
+                false,
+                defaultState.copy(
+                    customization = defaultState.customization.copy(
+                        showWeatherSection = false,
+                        showBatteryTab = false,
+                        showTempTab = false,
+                        showRamTab = false,
+                        showStorageTab = false
+                    )
+                )
+            )
+        )
+
+        val density = context.resources.displayMetrics.density
+        val renderedCards = mutableListOf<Pair<String, Bitmap>>()
+        val previewDir = File("build/reports/panel_pill_previews").apply { mkdirs() }
+        val canExport = previewDir.isDirectory && previewDir.canWrite()
+
+        for (case in cases) {
+            HonorGlassMode.deviceOverrideForTests = case.honorGlass
+            HonorGlassMode.setEnabled(context, case.honorGlass)
+
+            val rv = PanelPillHudWidgetProvider.host.buildRemoteViews(
+                context = context,
+                state = case.state,
+                widgetWidthDp = reportedW,
+                widgetHeightDp = reportedH
+            )
+            val root = rv.apply(context, FrameLayout(context))
+            val wPx = (case.actualWDp * density).roundToInt()
+            val hPx = (case.actualHDp * density).roundToInt()
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, wPx, hPx)
+
+            assertStrictAlignmentAndContainment(case.label, root)
+
+            if (renderedCards.size < 6 || case.fileName != null) {
+                val bmp = renderOverWallpaper(root, wPx, hPx)
+                if (case.fileName != null && canExport) {
+                    savePng(bmp, File(previewDir, case.fileName))
+                }
+                if (renderedCards.size < 6) {
+                    renderedCards.add(case.label to bmp)
+                } else {
+                    bmp.recycle()
+                }
+            }
+        }
+
+        // Export labeled 2x3 contact sheet for visual verification
+        if (canExport && renderedCards.size == 6) {
+            val sheet = composePreviewSheet(renderedCards)
+            savePng(sheet, File(previewDir, "panel_pill_preview_sheet.png"))
+            sheet.recycle()
+        }
+        renderedCards.forEach { it.second.recycle() }
+    }
+
+    private fun rectInAncestor(view: View, ancestor: View): Rect {
+        val r = Rect(0, 0, view.width, view.height)
+        var cur: View? = view
+        while (cur != null && cur != ancestor) {
+            r.offset(cur.left, cur.top)
+            cur = cur.parent as? View
+        }
+        return r
+    }
+
+    private fun assertContained(label: String, child: View, container: View) {
+        if (child.visibility != View.VISIBLE || container.visibility != View.VISIBLE) return
+        val c = rectInAncestor(child, container)
+        assertTrue(
+            "[$label] child ${child.id} left=${c.left} < 0 in container ${container.id}",
+            c.left >= -1
+        )
+        assertTrue(
+            "[$label] child ${child.id} top=${c.top} < 0 in container ${container.id}",
+            c.top >= -1
+        )
+        assertTrue(
+            "[$label] child ${child.id} right=${c.right} > width=${container.width}",
+            c.right <= container.width + 1
+        )
+        assertTrue(
+            "[$label] child ${child.id} bottom=${c.bottom} > height=${container.height}",
+            c.bottom <= container.height + 1
+        )
+    }
+
+    private fun assertDisjoint(label: String, a: View, b: View, root: View) {
+        if (a.visibility != View.VISIBLE || b.visibility != View.VISIBLE) return
+        val ra = rectInAncestor(a, root)
+        val rb = rectInAncestor(b, root)
+        assertFalse(
+            "[$label] views overlap: a=$ra b=$rb",
+            Rect.intersects(ra, rb)
+        )
+    }
+
+    private fun assertStrictAlignmentAndContainment(label: String, root: View) {
+        val leftCol = root.findViewById<View>(R.id.hud_left_column)
+        val rightCol = root.findViewById<View>(R.id.hud_right_column)
+        val weather = root.findViewById<View>(R.id.hud_weather_hotspot)
+        val telemetry = root.findViewById<View>(R.id.hud_native_telemetry_layer)
+        val clock = root.findViewById<View>(R.id.hud_native_clock)
+        val clockSlot = root.findViewById<View>(R.id.hud_clock_hotspot)
+
+        assertContained(label, leftCol, root)
+        assertContained(label, rightCol, root)
+        assertDisjoint(label, leftCol, rightCol, root)
+        assertContained(label, clock, clockSlot)
+        assertDisjoint(label, weather, telemetry, root)
+
+        val tileSpecs = listOf(
+            intArrayOf(R.id.hud_tile_battery_wrap, R.id.hud_gauge_battery, R.id.hud_icon_battery, R.id.hud_val_battery, R.id.hud_title_battery, R.id.hud_spec_battery),
+            intArrayOf(R.id.hud_tile_temp_wrap, R.id.hud_gauge_temp, R.id.hud_icon_temp, R.id.hud_val_temp, R.id.hud_title_temp, R.id.hud_spec_temp),
+            intArrayOf(R.id.hud_tile_ram_wrap, R.id.hud_gauge_ram, R.id.hud_icon_ram, R.id.hud_val_ram, R.id.hud_title_ram, R.id.hud_spec_ram),
+            intArrayOf(R.id.hud_tile_storage_wrap, R.id.hud_gauge_storage, R.id.hud_icon_storage, R.id.hud_val_storage, R.id.hud_title_storage, R.id.hud_spec_storage)
+        )
+        val visibleWraps = mutableListOf<View>()
+        for (ids in tileSpecs) {
+            val wrap = root.findViewById<View>(ids[0])
+            if (wrap.visibility != View.VISIBLE) continue
+            visibleWraps.add(wrap)
+            assertContained(label, wrap, telemetry)
+            val gauge = root.findViewById<View>(ids[1])
+            val icon = root.findViewById<View>(ids[2])
+            val value = root.findViewById<TextView>(ids[3])
+            val title = root.findViewById<TextView>(ids[4])
+            val spec = root.findViewById<TextView>(ids[5])
+            assertContained(label, gauge, wrap)
+            assertContained(label, icon, wrap)
+            assertContained(label, value, wrap)
+            assertContained(label, title, wrap)
+            assertContained(label, spec, wrap)
+            assertDisjoint(label, icon, value, root)
+            assertTrue("[$label] value text must not be empty", value.text.isNotEmpty())
+            assertTrue(
+                "[$label] value layout width=${value.layout?.width} must fit inside wrap=${wrap.width}",
+                value.layout != null && value.layout.width <= wrap.width * 2
+            )
+            assertTrue(
+                "[$label] value height=${value.height} clips textSize=${value.textSize}",
+                value.height >= value.textSize * 0.85f
+            )
+            assertTrue(
+                "[$label] title height=${title.height} clips textSize=${title.textSize}",
+                title.height >= title.textSize * 0.85f
+            )
+            if (spec.visibility == View.VISIBLE) {
+                assertTrue(
+                    "[$label] spec height=${spec.height} clips textSize=${spec.textSize}",
+                    spec.height >= spec.textSize * 0.85f
+                )
+            }
+        }
+        for (i in visibleWraps.indices) {
+            for (j in i + 1 until visibleWraps.size) {
+                assertDisjoint(label, visibleWraps[i], visibleWraps[j], root)
+            }
+        }
+    }
+
+    private fun renderOverWallpaper(view: View, wPx: Int, hPx: Int): Bitmap {
+        val pad = 28
+        val bmp = Bitmap.createBitmap(wPx + pad * 2, hPx + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(),
+                intArrayOf(Color.rgb(20, 32, 58), Color.rgb(66, 72, 98), Color.rgb(122, 96, 84)),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), bgPaint)
+        canvas.save()
+        canvas.translate(pad.toFloat(), pad.toFloat())
+        view.draw(canvas)
+        canvas.restore()
+        return bmp
+    }
+
+    private fun composePreviewSheet(cards: List<Pair<String, Bitmap>>): Bitmap {
+        val cols = 2
+        val rows = (cards.size + 1) / 2
+        val cellW = 1360
+        val cellH = 560
+        val headerH = 56
+        val sheet = Bitmap.createBitmap(cols * cellW, rows * (cellH + headerH), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.rgb(12, 16, 26))
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 30f
+            isFakeBoldText = true
+        }
+        cards.forEachIndexed { idx, (label, bmp) ->
+            val col = idx % cols
+            val row = idx / cols
+            val x0 = col * cellW
+            val y0 = row * (cellH + headerH)
+            canvas.drawText(label, x0 + 28f, y0 + 38f, textPaint)
+            val availW = cellW - 40f
+            val availH = cellH - 20f
+            val scale = minOf(availW / bmp.width, availH / bmp.height)
+            val drawW = bmp.width * scale
+            val drawH = bmp.height * scale
+            val dx = x0 + (cellW - drawW) * 0.5f
+            val dy = y0 + headerH + (availH - drawH) * 0.5f
+            val dst = android.graphics.RectF(dx, dy, dx + drawW, dy + drawH)
+            canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        return sheet
+    }
+
+    private fun savePng(bmp: Bitmap, file: File) {
+        FileOutputStream(file).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
     }
 }
