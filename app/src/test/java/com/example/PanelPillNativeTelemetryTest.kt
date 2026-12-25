@@ -351,23 +351,24 @@ class PanelPillNativeTelemetryTest {
         assertEquals(2, fullDispatchCount)
         assertEquals(2, renderCount)
 
-        // Date change -> FULL redraw
+        // Date change -> native text-only partial update (ZERO bitmap render)
         val s4 = s3.copy(gregorianDateText = "T5, 25 THG 12")
         host.updateAllWidgets(context, preloadedState = s4, widgetDispatcher = { _, _ -> fullDispatchCount++ })
-        assertEquals(3, fullDispatchCount)
-        assertEquals(3, renderCount)
+        assertEquals("Date change must not trigger full update", 2, fullDispatchCount)
+        assertEquals("Date change must not render a bitmap", 2, renderCount)
+        assertEquals("Date change must emit 1 partial update", 2, partialDispatchCount)
 
         // Weather change -> FULL redraw
         val s5 = s4.copy(currentTempC = 29)
         host.updateAllWidgets(context, preloadedState = s5, widgetDispatcher = { _, _ -> fullDispatchCount++ })
-        assertEquals(4, fullDispatchCount)
-        assertEquals(4, renderCount)
+        assertEquals(3, fullDispatchCount)
+        assertEquals(3, renderCount)
 
         // Settings change (hide battery tab) -> FULL redraw
         val s6 = s5.copy(customization = s5.customization.copy(showBatteryTab = false))
         host.updateAllWidgets(context, preloadedState = s6, widgetDispatcher = { _, _ -> fullDispatchCount++ })
-        assertEquals(5, fullDispatchCount)
-        assertEquals(5, renderCount)
+        assertEquals(4, fullDispatchCount)
+        assertEquals(4, renderCount)
 
         // Simulate process restart / reboot: clears in-memory signature & sent telemetry map
         host.resetForTests()
@@ -376,20 +377,215 @@ class PanelPillNativeTelemetryTest {
         host.partialWidgetDispatcherForTests = { _, _ -> partialDispatchCount++ }
 
         host.updateAllWidgets(context, preloadedState = s6, widgetDispatcher = { _, _ -> fullDispatchCount++ })
-        assertEquals(6, fullDispatchCount)
-        assertEquals(6, renderCount)
+        assertEquals(5, fullDispatchCount)
+        assertEquals(5, renderCount)
         assertNotNull(PanelPillNativeTelemetry.getLastSentForTests(id))
 
         // Delete widget clears cached state
         host.onDeleted(context, intArrayOf(id))
         assertNull(PanelPillNativeTelemetry.getLastSentForTests(id))
 
-        // Verify WidgetPerfLogger records partial update counts
+        // Verify WidgetPerfLogger records partial update counts (RAM + date)
         fakeNow += WidgetPerfLogger.FLUSH_INTERVAL_MS
         WidgetPerfLogger.maybeFlush()
         assertEquals(1, logs.size)
-        assertTrue(logs[0], logs[0].contains("partial=1(${WidgetPresetStyle.PANEL_PILL_GLASS_5X2.name}=1)"))
-        assertTrue(logs[0], logs[0].contains("partialFields=2"))
+        assertTrue(logs[0], logs[0].contains("partial=2(${WidgetPresetStyle.PANEL_PILL_GLASS_5X2.name}=2)"))
+        assertTrue(logs[0], logs[0].contains("partialFields=3"))
+    }
+
+    @Test
+    fun sixtyMinuteTicksWithUnchangedWeatherPerformZeroBitmapRendersAndZeroIpc() = runBlocking {
+        val manager = AppWidgetManager.getInstance(context)
+        val shadow = Shadows.shadowOf(manager)
+        val host = PanelPillHudWidgetProvider.host
+
+        val initLatch = CountDownLatch(1)
+        host.widgetDispatcherForTests = { _, _ -> initLatch.countDown() }
+        val id = shadow.createWidget(PanelPillHudWidgetProvider::class.java, R.layout.widget_panel_pill_hud)
+        assertTrue(id > 0)
+        initLatch.await(3, TimeUnit.SECONDS)
+
+        host.resetForTests()
+        ConditionalRenderingEngine.resetForTests()
+        WidgetPerfLogger.resetForTests()
+
+        val renderDir = File(context.filesDir, "hud_widget_render").apply { mkdirs() }
+        renderDir.listFiles { f -> f.isFile && f.name.startsWith("panel_pill_hud_") }?.forEach { it.delete() }
+
+        var renderCount = 0
+        var fullDispatchCount = 0
+        var partialDispatchCount = 0
+        val logs = mutableListOf<String>()
+        var fakeNow = 10_000L
+
+        WidgetPerfLogger.clockMsForTests = { fakeNow }
+        WidgetPerfLogger.logSinkForTests = { logs.add(it) }
+        WidgetPerfLogger.externalDirForTests = tempFolder.newFolder("perf_60")
+        WidgetPerfLogger.writeFileSyncForTests = true
+
+        host.onRenderThreadForTests = { renderCount++ }
+        host.partialWidgetDispatcherForTests = { _, _ -> partialDispatchCount++ }
+
+        val base = baseState().copy(
+            hourText = "10",
+            minuteText = "00",
+            second = 0,
+            weatherUpdatedAtMillis = 1_700_000_000_000L
+        )
+        host.updateAllWidgets(context, preloadedState = base, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(1, renderCount)
+        assertEquals(1, fullDispatchCount)
+        assertEquals(0, partialDispatchCount)
+
+        val filesAfterInitial = renderDir.listFiles { f -> f.isFile && f.name.startsWith("panel_pill_hud_") }
+            ?.map { "${it.name}:${it.length()}:${it.lastModified()}" }
+            ?.sorted()
+            .orEmpty()
+
+        // 60 consecutive minute ticks with unchanged weather, date, lunar, and telemetry
+        for (minute in 1..60) {
+            val totalMinutes = 10 * 60 + minute
+            val h = (totalMinutes / 60).toString().padStart(2, '0')
+            val m = (totalMinutes % 60).toString().padStart(2, '0')
+            val tickState = base.copy(hourText = h, minuteText = m, second = 0)
+            host.updateAllWidgets(context, preloadedState = tickState, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        }
+
+        val filesAfter60Ticks = renderDir.listFiles { f -> f.isFile && f.name.startsWith("panel_pill_hud_") }
+            ?.map { "${it.name}:${it.length()}:${it.lastModified()}" }
+            ?.sorted()
+            .orEmpty()
+
+        assertEquals("60 time-only ticks must perform 0 extra bitmap renders", 1, renderCount)
+        assertEquals("60 time-only ticks must perform 0 full/URI updates", 1, fullDispatchCount)
+        assertEquals("60 time-only ticks must emit 0 partial IPC updates", 0, partialDispatchCount)
+        assertEquals("60 time-only ticks must write 0 image files", filesAfterInitial, filesAfter60Ticks)
+
+        fakeNow += WidgetPerfLogger.FLUSH_INTERVAL_MS
+        WidgetPerfLogger.maybeFlush()
+        assertEquals(1, logs.size)
+        assertTrue(logs[0], logs[0].contains("partialSkip=60"))
+        assertTrue(logs[0], logs[0].contains("render=1("))
+    }
+
+    @Test
+    fun dateLunarRefreshAndClockFormatUpdateNativelyWhileWeatherAndFlipClockRedraw() = runBlocking {
+        val manager = AppWidgetManager.getInstance(context)
+        val shadow = Shadows.shadowOf(manager)
+        val host = PanelPillHudWidgetProvider.host
+
+        val initLatch = CountDownLatch(1)
+        host.widgetDispatcherForTests = { _, _ -> initLatch.countDown() }
+        val id = shadow.createWidget(PanelPillHudWidgetProvider::class.java, R.layout.widget_panel_pill_hud)
+        assertTrue(id > 0)
+        initLatch.await(3, TimeUnit.SECONDS)
+
+        host.resetForTests()
+        ConditionalRenderingEngine.resetForTests()
+
+        var renderCount = 0
+        var fullDispatchCount = 0
+        var lastPartialRv: RemoteViews? = null
+        var partialCount = 0
+
+        host.onRenderThreadForTests = { renderCount++ }
+        host.partialWidgetDispatcherForTests = { _, rv ->
+            partialCount++
+            lastPartialRv = rv
+        }
+
+        val base = baseState().copy(
+            lunarDateText = "Âm lịch 16 tháng 11",
+            weatherUpdatedAtMillis = 1_700_000_000_000L
+        )
+        host.updateAllWidgets(context, preloadedState = base, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(1, renderCount)
+        assertEquals(1, fullDispatchCount)
+
+        // Ensure lunar text has NO trailing space after bullet
+        assertEquals(
+            "Âm lịch 16 tháng 11 •",
+            PanelPillNativeTelemetry.getLastNativeSentForTests(id)?.lunarText
+        )
+
+        val hostView = inflate(R.layout.widget_panel_pill_hud)
+
+        // 1. Midnight date + lunar change -> 0 bitmap render, partial text update only
+        val midnight = base.copy(
+            hourText = "00",
+            minuteText = "00",
+            gregorianDateText = "Thứ Sáu, 25 tháng 12",
+            lunarDateText = "Âm lịch 17 tháng 11"
+        )
+        host.updateAllWidgets(context, preloadedState = midnight, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(1, renderCount)
+        assertEquals(1, fullDispatchCount)
+        assertEquals(1, partialCount)
+        lastPartialRv!!.reapply(context, hostView)
+        assertEquals("Thứ Sáu, 25 tháng 12", hostView.findViewById<TextView>(R.id.hud_date_gregorian).text.toString())
+        assertEquals("Âm lịch 17 tháng 11 •", hostView.findViewById<TextView>(R.id.hud_date_lunar).text.toString())
+
+        // 2. Refresh timestamp / loading status change (same weather data) -> 0 bitmap render
+        val syncing = midnight.copy(
+            weatherUpdatedAtMillis = midnight.weatherUpdatedAtMillis + 5 * 60_000L,
+            isWeatherLoading = true
+        )
+        host.updateAllWidgets(context, preloadedState = syncing, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(1, renderCount)
+        assertEquals(1, fullDispatchCount)
+        assertEquals(2, partialCount)
+        lastPartialRv.reapply(context, hostView)
+        assertTrue(hostView.findViewById<TextView>(R.id.hud_refresh_sub).text.toString().startsWith("Đang đồng bộ"))
+
+        // 3. 24h -> 12h toggle on non-flip TextClock -> 0 bitmap render, updates format natively
+        val twelveHour = syncing.copy(use24Hour = false)
+        host.updateAllWidgets(context, preloadedState = twelveHour, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(1, renderCount)
+        assertEquals(1, fullDispatchCount)
+        assertEquals(3, partialCount)
+        lastPartialRv.reapply(context, hostView)
+        val tc = hostView.findViewById<TextClock>(R.id.hud_native_clock)
+        assertEquals("hh:mm", tc.format12Hour?.toString())
+        assertEquals("hh:mm", tc.format24Hour?.toString())
+
+        // 4. Weather condition label change (drawn on weather image) -> re-renders weather image
+        val weatherChanged = twelveHour.copy(weatherConditionLabel = "Mưa nhẹ")
+        host.updateAllWidgets(context, preloadedState = weatherChanged, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(2, renderCount)
+        assertEquals(2, fullDispatchCount)
+
+        // 5. Launcher restart (onUpdateAsync while process & signature remain alive) -> full update!
+        val restartLatch = CountDownLatch(1)
+        host.stateLoaderForTests = { _, _, _ -> weatherChanged }
+        host.widgetDispatcherForTests = { _, _ -> fullDispatchCount++ }
+        host.onUpdateAsync(context, manager, intArrayOf(id)) {
+            restartLatch.countDown()
+        }
+        assertTrue(restartLatch.await(3, TimeUnit.SECONDS))
+        host.widgetDispatcherForTests = null
+        host.stateLoaderForTests = null
+        assertEquals(3, renderCount)
+        assertEquals(3, fullDispatchCount)
+
+        // 6. Flip clock style keeps re-rendering on minute ticks, while telemetry-only stays partial
+        val flipBase = weatherChanged.copy(
+            customization = weatherChanged.customization.copy(clockStyle = ClockStyle.HTC_FLIP),
+            hourText = "12",
+            minuteText = "00"
+        )
+        host.updateAllWidgets(context, preloadedState = flipBase, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals(4, renderCount)
+        assertEquals(4, fullDispatchCount)
+
+        val flipNextMinute = flipBase.copy(minuteText = "01")
+        host.updateAllWidgets(context, preloadedState = flipNextMinute, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals("Flip clock must keep re-rendering on minute tick", 5, renderCount)
+        assertEquals(5, fullDispatchCount)
+
+        val flipTelemetryOnly = flipNextMinute.copy(ramUsedPercent = flipNextMinute.ramUsedPercent + 1)
+        host.updateAllWidgets(context, preloadedState = flipTelemetryOnly, widgetDispatcher = { _, _ -> fullDispatchCount++ })
+        assertEquals("Flip clock telemetry-only change still skips bitmap render", 5, renderCount)
+        assertEquals(4, partialCount)
     }
 
     @Test
@@ -780,6 +976,30 @@ class PanelPillNativeTelemetryTest {
         assertDisjoint(label, leftCol, rightCol, root)
         assertContained(label, clock, clockSlot)
         assertDisjoint(label, weather, telemetry, root)
+
+        val dateStrip = root.findViewById<View>(R.id.hud_open_app_strip)
+        val lunar = root.findViewById<TextView>(R.id.hud_date_lunar)
+        val pin = root.findViewById<View>(R.id.hud_date_pin_icon)
+        val location = root.findViewById<TextView>(R.id.hud_date_location)
+        if (lunar.visibility == View.VISIBLE && pin.visibility == View.VISIBLE) {
+            val lunarRect = rectInAncestor(lunar, dateStrip)
+            val pinRect = rectInAncestor(pin, dateStrip)
+            val density = root.resources.displayMetrics.density.coerceAtLeast(1f)
+            val gapDp = (pinRect.left - lunarRect.right) / density
+            assertTrue(
+                "[$label] Gap between lunar bullet and pin must be tight (was ${gapDp}dp)",
+                gapDp in -0.5f..5.0f
+            )
+            assertFalse(
+                "[$label] Lunar text must not have trailing space after bullet",
+                lunar.text.toString().endsWith(" ")
+            )
+            assertContained(label, lunar, dateStrip)
+            assertContained(label, pin, dateStrip)
+            if (location.visibility == View.VISIBLE) {
+                assertContained(label, location, dateStrip)
+            }
+        }
 
         val tileSpecs = listOf(
             intArrayOf(R.id.hud_tile_battery_wrap, R.id.hud_gauge_battery, R.id.hud_icon_battery, R.id.hud_val_battery, R.id.hud_title_battery, R.id.hud_spec_battery),

@@ -75,6 +75,9 @@ internal class ComboHudWidgetHost(
     @Volatile
     private var lastBoundIdsKey: String? = null
 
+    @Volatile
+    private var lastWeatherImageKey: String? = null
+
     private val requestCodeTick get() = requestCodeBase + 1
     private val requestCodeOpenApp get() = requestCodeBase + 2
     private val requestCodeRefresh get() = requestCodeBase + 3
@@ -101,6 +104,7 @@ internal class ComboHudWidgetHost(
         lastRenderedEpochMinute = -1L
         lastBoundLayoutKey = null
         lastBoundIdsKey = null
+        lastWeatherImageKey = null
         stateLoaderForTests = null
         onRenderThreadForTests = null
         widgetDispatcherForTests = null
@@ -156,7 +160,9 @@ internal class ComboHudWidgetHost(
     ) {
         try {
             val currentIdsKey = appWidgetIds.joinToString(",")
-            val needsFull = lastRenderedSignature == null || lastBoundIdsKey != currentIdsKey
+            val needsFull = lastRenderedSignature == null ||
+                lastBoundIdsKey != currentIdsKey ||
+                usesNativeTelemetry
             performUpdate(
                 context = appCtx,
                 appWidgetManager = appWidgetManager,
@@ -304,6 +310,7 @@ internal class ComboHudWidgetHost(
         lastRenderedEpochMinute = -1L
         lastBoundLayoutKey = null
         lastBoundIdsKey = null
+        lastWeatherImageKey = null
         if (usesNativeTelemetry) {
             PanelPillNativeTelemetry.clearAll()
         }
@@ -330,6 +337,7 @@ internal class ComboHudWidgetHost(
         lastRenderedEpochMinute = -1L
         lastBoundLayoutKey = null
         lastBoundIdsKey = null
+        lastWeatherImageKey = null
         if (usesNativeTelemetry) {
             PanelPillNativeTelemetry.clearAll()
         }
@@ -1062,29 +1070,57 @@ internal class ComboHudWidgetHost(
                 clockFlipStartNs = 0L
             )
 
-            // Native telemetry fast path (PANEL_PILL_GLASS_5X2 only):
-            // When ONLY battery/temp/RAM/storage changed and every widget already has a
-            // committed full render in this process, skip bitmap rendering/encoding/file writes
-            // and push ONLY changed native fields via partiallyUpdateAppWidget.
-            val canTelemetryOnlyPartial = usesNativeTelemetry &&
+            // Native fast path (PANEL_PILL_GLASS_5X2 only):
+            // - For non-flip TextClock mode, skip weather bitmap rendering/encoding/file writes/URI
+            //   updates whenever the weather image inputs are unchanged (clock ticks, date/lunar
+            //   changes, refresh status updates, 12h/24h toggles, and telemetry changes).
+            // - For flip clock mode, keep rendering flip digits on clock ticks and use partial
+            //   updates only for telemetry-only changes.
+            // - Zero changed native fields emits zero IPC.
+            val currentWeatherImageKey = if (usesNativeTelemetry) {
+                PanelPillNativeTelemetry.buildWeatherImageKey(
+                    state = settledState,
+                    targetAspect = targetAspect,
+                    honorGlassActive = honorActive
+                )
+            } else {
+                null
+            }
+            val isFlipClock = usesNativeTelemetry && PanelPillNativeTelemetry.isFlipClockStyle(settledState)
+            val isTelemetryOnly = usesNativeTelemetry &&
+                PanelPillNativeTelemetry.isTelemetryOnlyChange(updateDecision.changedFields)
+            val weatherImageUnchanged = usesNativeTelemetry &&
+                !isFlipClock &&
+                lastWeatherImageKey != null &&
+                lastWeatherImageKey == currentWeatherImageKey
+            val canNativeOnlyPartial = usesNativeTelemetry &&
                 !forceRender &&
                 !requireFullUpdate &&
                 !idsChanged &&
                 lastRenderedSignature != null &&
                 PanelPillNativeTelemetry.hasCommittedStateForAll(appWidgetIds) &&
-                PanelPillNativeTelemetry.isTelemetryOnlyChange(updateDecision.changedFields)
+                (isTelemetryOnly || weatherImageUnchanged)
 
-            if (canTelemetryOnlyPartial) {
+            if (canNativeOnlyPartial) {
                 val resolvedLayoutRes = HonorGlassMode.resolveLayoutRes(appContext, layoutResId, appOnly = false)
                 val partialDispatcher = partialWidgetDispatcherForTests
                 WidgetPerfLogger.init(appContext)
                 for (appWidgetId in appWidgetIds) {
-                    val diff = PanelPillNativeTelemetry.buildPartialDiff(
-                        packageName = appContext.packageName,
-                        layoutResId = resolvedLayoutRes,
-                        appWidgetId = appWidgetId,
-                        state = settledState
-                    )
+                    val diff = if (isFlipClock) {
+                        PanelPillNativeTelemetry.buildPartialDiff(
+                            packageName = appContext.packageName,
+                            layoutResId = resolvedLayoutRes,
+                            appWidgetId = appWidgetId,
+                            state = settledState
+                        )
+                    } else {
+                        PanelPillNativeTelemetry.buildNativePartialDiff(
+                            packageName = appContext.packageName,
+                            layoutResId = resolvedLayoutRes,
+                            appWidgetId = appWidgetId,
+                            state = settledState
+                        )
+                    }
                     if (diff.views != null) {
                         if (partialDispatcher != null) {
                             partialDispatcher.invoke(appWidgetId, diff.views)
@@ -1127,6 +1163,9 @@ internal class ComboHudWidgetHost(
             )
             lastRenderedSnapshotForTests = snapshot
             lastRenderedSignature = sig
+            if (usesNativeTelemetry) {
+                lastWeatherImageKey = currentWeatherImageKey
+            }
             lastRenderedEpochMinute = epochMinute
         }
     }

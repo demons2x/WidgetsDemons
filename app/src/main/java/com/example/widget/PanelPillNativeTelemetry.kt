@@ -12,6 +12,7 @@ import com.example.graphics.ConditionalRenderingEngine.StateField
 import com.example.model.ClockStyle
 import com.example.model.HudTelemetryMetrics
 import com.example.model.HudTelemetryState
+import com.example.model.WidgetCornerRadius
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,6 +50,20 @@ internal object PanelPillNativeTelemetry {
         val storage: SentTileState
     )
 
+    internal data class SentNativeState(
+        val telemetry: SentTelemetryState,
+        val clockFormatPattern: String,
+        val isFlipClock: Boolean,
+        val gregorianDateText: String,
+        val showLunar: Boolean,
+        val lunarText: String,
+        val hasLocation: Boolean,
+        val locationName: String,
+        val refreshTitle: String,
+        val refreshSub: String,
+        val refreshIconColorArgb: Int
+    )
+
     internal data class PartialDiffResult(
         val views: RemoteViews?,
         val changedFieldCount: Int,
@@ -56,6 +71,7 @@ internal object PanelPillNativeTelemetry {
     )
 
     private val lastSentByWidget = ConcurrentHashMap<Int, SentTelemetryState>()
+    private val lastNativeSentByWidget = ConcurrentHashMap<Int, SentNativeState>()
 
     private val TELEMETRY_ONLY_FIELDS = setOf(
         StateField.BATTERY,
@@ -92,17 +108,109 @@ internal object PanelPillNativeTelemetry {
 
     fun hasCommittedStateForAll(appWidgetIds: IntArray): Boolean {
         if (appWidgetIds.isEmpty()) return false
-        return appWidgetIds.all { lastSentByWidget.containsKey(it) }
+        return appWidgetIds.all { lastSentByWidget.containsKey(it) && lastNativeSentByWidget.containsKey(it) }
     }
 
     fun getLastSentForTests(appWidgetId: Int): SentTelemetryState? = lastSentByWidget[appWidgetId]
 
+    fun getLastNativeSentForTests(appWidgetId: Int): SentNativeState? = lastNativeSentByWidget[appWidgetId]
+
     fun clearWidget(appWidgetId: Int) {
         lastSentByWidget.remove(appWidgetId)
+        lastNativeSentByWidget.remove(appWidgetId)
     }
 
     fun clearAll() {
         lastSentByWidget.clear()
+        lastNativeSentByWidget.clear()
+    }
+
+    /**
+     * Signature of ONLY the inputs that affect the rendered weather card bitmap
+     * ([PanelPillHudWidgetRenderer.renderWeatherCardContentBitmap]), its aspect ratio,
+     * container layout geometry, or clock rendering mode (flip vs TextClock).
+     *
+     * Intentionally excludes clock digits (`hourText`, `minuteText`, `second`), `use24Hour`
+     * (when non-flip TextClock), `gregorianDateText`, `lunarDateText`, `showLunarDate`,
+     * `weatherUpdatedAtMillis`, `isWeatherLoading`, `weatherSource`, and telemetry values so
+     * those update purely as native RemoteViews text/progress with ZERO bitmap renders.
+     */
+    fun buildWeatherImageKey(
+        state: HudTelemetryState,
+        targetAspect: Float,
+        honorGlassActive: Boolean
+    ): String {
+        val cfg = state.customization
+        val crDp = WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp)
+        val aspectKey = (targetAspect.coerceIn(1.55f, 2.95f) * 100f).roundToInt()
+        val fontKey = (cfg.fontScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()
+        val spacingKey = (cfg.spacingScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()
+        val opacityKey = (state.panelOpacity * 100f).roundToInt()
+        val windKey = state.windSpeedKmh?.roundToInt()
+        val uvKey = state.uvIndex?.roundToInt()
+        return buildString(192) {
+            append("ws=").append(cfg.showWeatherSection)
+            append("|wx=").append(state.weatherCode)
+            append('|').append(state.weatherEffect.name)
+            append("|day=").append(state.isDay)
+            append("|t=").append(state.currentTempC)
+            append("|hi=").append(state.highTempC)
+            append("|lo=").append(state.lowTempC)
+            append("|f=").append(state.useFahrenheit)
+            append("|loc=").append(state.locationName)
+            append("|cond=").append(state.weatherConditionLabel)
+            append("|hum=").append(state.humidityPercent)
+            append("|w=").append(windKey).append(',').append(state.windSpeedUnit.name)
+            append("|uv=").append(uvKey)
+            append("|th=").append(state.themeMode.name)
+            append("|op=").append(opacityKey)
+            append("|ac=").append(cfg.accentColorArgb)
+            append("|bg=").append(cfg.backgroundTintArgb)
+            append("|fs=").append(fontKey)
+            append("|sp=").append(spacingKey)
+            append("|cr=").append(crDp)
+            append("|tabs=").append(cfg.showBatteryTab).append(',').append(cfg.showTempTab)
+            append(',').append(cfg.showRamTab).append(',').append(cfg.showStorageTab)
+            append("|cs=").append(cfg.clockStyle.name)
+            append("|sec=").append(cfg.showSeconds)
+            append("|ar=").append(aspectKey)
+            append("|hg=").append(honorGlassActive)
+        }
+    }
+
+    fun computeDesiredNativeState(state: HudTelemetryState): SentNativeState {
+        val cfg = state.customization
+        val telemetry = computeDesiredState(state)
+        val flipClock = isFlipClockStyle(state)
+        val showLunar = cfg.showLunarDate && state.lunarDateText.isNotBlank()
+        val lunarText = if (showLunar) "${state.lunarDateText} •" else ""
+        val hasLocation = state.locationName.isNotBlank()
+        val syncStampMillis = if (state.weatherUpdatedAtMillis > 0L) {
+            state.weatherUpdatedAtMillis
+        } else {
+            state.lastUpdatedMillis
+        }
+        val updatedTimeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(syncStampMillis))
+        val topStatusText = "Cập nhật lúc $updatedTimeStr"
+        val subStatusText = if (state.isWeatherLoading) {
+            "Đang đồng bộ • ${state.locationName}"
+        } else {
+            "${state.weatherSource.label} • ${state.locationName}"
+        }
+        val refreshColor = if (state.isWeatherLoading) cfg.accentColorArgb else REFRESH_IDLE_ICON_COLOR
+        return SentNativeState(
+            telemetry = telemetry,
+            clockFormatPattern = resolveClockFormatPattern(state),
+            isFlipClock = flipClock,
+            gregorianDateText = state.gregorianDateText,
+            showLunar = showLunar,
+            lunarText = lunarText,
+            hasLocation = hasLocation,
+            locationName = state.locationName,
+            refreshTitle = topStatusText,
+            refreshSub = subStatusText,
+            refreshIconColorArgb = refreshColor
+        )
     }
 
     fun computeDesiredState(state: HudTelemetryState): SentTelemetryState {
@@ -192,7 +300,8 @@ internal object PanelPillNativeTelemetry {
         val sizeFactor = min(safeWidthDp / 360f, safeHeightDp / 148f).coerceIn(0.84f, 1.12f)
         val effectiveScale = (sizeFactor * fontScale).coerceIn(0.78f, 1.18f)
 
-        val desired = computeDesiredState(state)
+        val desiredNative = computeDesiredNativeState(state)
+        val desired = desiredNative.telemetry
         val showBattery = desired.battery.visible
         val showTemp = desired.temp.visible
         val showRam = desired.ram.visible
@@ -232,14 +341,14 @@ internal object PanelPillNativeTelemetry {
         views.setViewVisibility(R.id.hud_telemetry_row_gap, if (showTopRow && showBottomRow) View.VISIBLE else View.GONE)
 
         // 3. Left Zone: Native TextClock (follows app 12h/24h & system timezone automatically)
-        val flipClock = isFlipClockStyle(state)
+        val flipClock = desiredNative.isFlipClock
         if (flipClock) {
             views.setViewVisibility(R.id.hud_native_clock, View.GONE)
             views.setViewVisibility(R.id.hud_clock_flip_image, View.VISIBLE)
         } else {
             views.setViewVisibility(R.id.hud_native_clock, View.VISIBLE)
             views.setViewVisibility(R.id.hud_clock_flip_image, View.GONE)
-            val pattern = resolveClockFormatPattern(state)
+            val pattern = desiredNative.clockFormatPattern
             views.setCharSequence(R.id.hud_native_clock, "setFormat12Hour", pattern)
             views.setCharSequence(R.id.hud_native_clock, "setFormat24Hour", pattern)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -256,7 +365,7 @@ internal object PanelPillNativeTelemetry {
         // On API 26+, XML autoSizeTextType="uniform" handles date & refresh text dynamically
         // against the ACTUAL launcher width so we avoid calling setTextViewTextSize on them.
         val subDateSp = (8.5f * effectiveScale).coerceIn(7.0f, 10.5f)
-        views.setTextViewText(R.id.hud_date_gregorian, state.gregorianDateText)
+        views.setTextViewText(R.id.hud_date_gregorian, desiredNative.gregorianDateText)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             views.setTextViewTextSize(
                 R.id.hud_date_gregorian,
@@ -265,35 +374,21 @@ internal object PanelPillNativeTelemetry {
             )
         }
 
-        val showLunar = cfg.showLunarDate && state.lunarDateText.isNotBlank()
-        if (showLunar) {
+        if (desiredNative.showLunar) {
             views.setViewVisibility(R.id.hud_date_lunar, View.VISIBLE)
-            views.setTextViewText(R.id.hud_date_lunar, "${state.lunarDateText} • ")
+            views.setTextViewText(R.id.hud_date_lunar, desiredNative.lunarText)
             views.setTextViewTextSize(R.id.hud_date_lunar, TypedValue.COMPLEX_UNIT_SP, subDateSp)
         } else {
             views.setViewVisibility(R.id.hud_date_lunar, View.GONE)
             views.setTextViewText(R.id.hud_date_lunar, "")
         }
 
-        val hasLocation = state.locationName.isNotBlank()
-        views.setViewVisibility(R.id.hud_date_pin_icon, if (hasLocation) View.VISIBLE else View.GONE)
-        views.setTextViewText(R.id.hud_date_location, state.locationName)
+        views.setViewVisibility(R.id.hud_date_pin_icon, if (desiredNative.hasLocation) View.VISIBLE else View.GONE)
+        views.setTextViewText(R.id.hud_date_location, desiredNative.locationName)
         views.setTextViewTextSize(R.id.hud_date_location, TypedValue.COMPLEX_UNIT_SP, subDateSp)
 
-        val syncStampMillis = if (state.weatherUpdatedAtMillis > 0L) {
-            state.weatherUpdatedAtMillis
-        } else {
-            state.lastUpdatedMillis
-        }
-        val updatedTimeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(syncStampMillis))
-        val topStatusText = "Cập nhật lúc $updatedTimeStr"
-        val subStatusText = if (state.isWeatherLoading) {
-            "Đang đồng bộ • ${state.locationName}"
-        } else {
-            "${state.weatherSource.label} • ${state.locationName}"
-        }
-        views.setTextViewText(R.id.hud_refresh_title, topStatusText)
-        views.setTextViewText(R.id.hud_refresh_sub, subStatusText)
+        views.setTextViewText(R.id.hud_refresh_title, desiredNative.refreshTitle)
+        views.setTextViewText(R.id.hud_refresh_sub, desiredNative.refreshSub)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             views.setTextViewTextSize(
                 R.id.hud_refresh_title,
@@ -309,7 +404,7 @@ internal object PanelPillNativeTelemetry {
         views.setInt(
             R.id.hud_refresh_icon,
             "setColorFilter",
-            if (state.isWeatherLoading) cfg.accentColorArgb else REFRESH_IDLE_ICON_COLOR
+            desiredNative.refreshIconColorArgb
         )
 
         // 5. Right bottom telemetry tiles (clamped sizes, strictly proportional bounds)
@@ -413,6 +508,7 @@ internal object PanelPillNativeTelemetry {
 
         if (appWidgetId != null) {
             lastSentByWidget[appWidgetId] = desired
+            lastNativeSentByWidget[appWidgetId] = desiredNative
         }
     }
 
@@ -490,6 +586,150 @@ internal object PanelPillNativeTelemetry {
         )
 
         lastSentByWidget[appWidgetId] = curr
+        lastNativeSentByWidget[appWidgetId]?.let { prevNative ->
+            lastNativeSentByWidget[appWidgetId] = prevNative.copy(telemetry = curr)
+        }
+        if (changedFields == 0) {
+            return PartialDiffResult(views = null, changedFieldCount = 0)
+        }
+        return PartialDiffResult(
+            views = views,
+            changedFieldCount = changedFields,
+            changedViewIdsForTests = changedIds
+        )
+    }
+
+    /**
+     * Builds a minimal [RemoteViews] containing ONLY native fields (clock format, date,
+     * lunar date, location text, refresh status pill, and 4 telemetry tiles) that changed
+     * for [appWidgetId]. Returns `views = null, changedFieldCount = 0` when nothing changed
+     * (e.g. a minute tick when TextClock updates the time natively), emitting zero IPC.
+     */
+    fun buildNativePartialDiff(
+        packageName: String,
+        layoutResId: Int,
+        appWidgetId: Int,
+        state: HudTelemetryState
+    ): PartialDiffResult {
+        val prev = lastNativeSentByWidget[appWidgetId] ?: return PartialDiffResult(null, 0)
+        val curr = computeDesiredNativeState(state)
+        if (prev == curr) {
+            return PartialDiffResult(views = null, changedFieldCount = 0)
+        }
+
+        val views = RemoteViews(packageName, layoutResId)
+        val changedIds = LinkedHashSet<Int>(12)
+        var changedFields = 0
+
+        if (!curr.isFlipClock && prev.clockFormatPattern != curr.clockFormatPattern) {
+            views.setCharSequence(R.id.hud_native_clock, "setFormat12Hour", curr.clockFormatPattern)
+            views.setCharSequence(R.id.hud_native_clock, "setFormat24Hour", curr.clockFormatPattern)
+            changedIds.add(R.id.hud_native_clock)
+            changedFields++
+        }
+
+        if (prev.gregorianDateText != curr.gregorianDateText) {
+            views.setTextViewText(R.id.hud_date_gregorian, curr.gregorianDateText)
+            changedIds.add(R.id.hud_date_gregorian)
+            changedFields++
+        }
+
+        if (prev.showLunar != curr.showLunar || prev.lunarText != curr.lunarText) {
+            if (curr.showLunar) {
+                if (prev.showLunar != curr.showLunar) {
+                    views.setViewVisibility(R.id.hud_date_lunar, View.VISIBLE)
+                }
+                views.setTextViewText(R.id.hud_date_lunar, curr.lunarText)
+            } else {
+                views.setViewVisibility(R.id.hud_date_lunar, View.GONE)
+                views.setTextViewText(R.id.hud_date_lunar, "")
+            }
+            changedIds.add(R.id.hud_date_lunar)
+            changedFields++
+        }
+
+        if (prev.hasLocation != curr.hasLocation) {
+            views.setViewVisibility(R.id.hud_date_pin_icon, if (curr.hasLocation) View.VISIBLE else View.GONE)
+            changedIds.add(R.id.hud_date_pin_icon)
+            changedFields++
+        }
+        if (prev.locationName != curr.locationName) {
+            views.setTextViewText(R.id.hud_date_location, curr.locationName)
+            changedIds.add(R.id.hud_date_location)
+            changedFields++
+        }
+
+        if (prev.refreshTitle != curr.refreshTitle) {
+            views.setTextViewText(R.id.hud_refresh_title, curr.refreshTitle)
+            changedIds.add(R.id.hud_refresh_title)
+            changedFields++
+        }
+        if (prev.refreshSub != curr.refreshSub) {
+            views.setTextViewText(R.id.hud_refresh_sub, curr.refreshSub)
+            changedIds.add(R.id.hud_refresh_sub)
+            changedFields++
+        }
+        if (prev.refreshIconColorArgb != curr.refreshIconColorArgb) {
+            views.setInt(R.id.hud_refresh_icon, "setColorFilter", curr.refreshIconColorArgb)
+            changedIds.add(R.id.hud_refresh_icon)
+            changedFields++
+        }
+
+        changedFields += diffTile(
+            views = views,
+            prev = prev.telemetry.battery,
+            curr = curr.telemetry.battery,
+            wrapId = R.id.hud_tile_battery_wrap,
+            gaugeId = R.id.hud_gauge_battery,
+            iconId = R.id.hud_icon_battery,
+            valId = R.id.hud_val_battery,
+            specId = R.id.hud_spec_battery,
+            dynamicTint = true,
+            batteryIcon = true,
+            changedIds = changedIds
+        )
+        changedFields += diffTile(
+            views = views,
+            prev = prev.telemetry.temp,
+            curr = curr.telemetry.temp,
+            wrapId = R.id.hud_tile_temp_wrap,
+            gaugeId = R.id.hud_gauge_temp,
+            iconId = R.id.hud_icon_temp,
+            valId = R.id.hud_val_temp,
+            specId = R.id.hud_spec_temp,
+            dynamicTint = true,
+            batteryIcon = false,
+            changedIds = changedIds
+        )
+        changedFields += diffTile(
+            views = views,
+            prev = prev.telemetry.ram,
+            curr = curr.telemetry.ram,
+            wrapId = R.id.hud_tile_ram_wrap,
+            gaugeId = R.id.hud_gauge_ram,
+            iconId = R.id.hud_icon_ram,
+            valId = R.id.hud_val_ram,
+            specId = R.id.hud_spec_ram,
+            dynamicTint = false,
+            batteryIcon = false,
+            changedIds = changedIds
+        )
+        changedFields += diffTile(
+            views = views,
+            prev = prev.telemetry.storage,
+            curr = curr.telemetry.storage,
+            wrapId = R.id.hud_tile_storage_wrap,
+            gaugeId = R.id.hud_gauge_storage,
+            iconId = R.id.hud_icon_storage,
+            valId = R.id.hud_val_storage,
+            specId = R.id.hud_spec_storage,
+            dynamicTint = false,
+            batteryIcon = false,
+            changedIds = changedIds
+        )
+
+        lastSentByWidget[appWidgetId] = curr.telemetry
+        lastNativeSentByWidget[appWidgetId] = curr
         if (changedFields == 0) {
             return PartialDiffResult(views = null, changedFieldCount = 0)
         }
