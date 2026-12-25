@@ -94,7 +94,11 @@ jobs:
           for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
               for case in ET.parse(f).getroot().iter('testcase'):
                   for bad in list(case.findall('failure')) + list(case.findall('error')):
-                      msg = (bad.text or bad.get('message') or '')[:1500]
+                      full = bad.text or bad.get('message') or ''
+                      lines = full.split('\n')
+                      keys = [i for i, l in enumerate(lines) if 'Suppressed:' in l or 'Caused by:' in l]
+                      picked = [x for i in keys for x in lines[i:i+12]]
+                      msg = '\n'.join(picked or lines[:20])[:3500]
                       msg = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
                       print(f"::error title={case.get('classname')}.{case.get('name')}::{msg}")
           PY
