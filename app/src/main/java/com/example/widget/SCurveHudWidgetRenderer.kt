@@ -562,12 +562,12 @@ object SCurveHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.2f
-        pStroke.color = Color.argb((120 * glass).roundToInt(), 220, 236, 252)
+        pStroke.color = Color.argb((60 * glass).roundToInt(), 220, 236, 252)
         canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, pStroke)
 
         val pinCx = tmpRect.left + 26f
         val pinCy = tmpRect.centerY()
-        drawLocationPinIcon(canvas, pinCx, pinCy, 10f, Color.parseColor("#E2E8F0"))
+        drawLocationPinIcon(canvas, pinCx, pinCy, 10f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
 
         val fmCity = pText.fontMetrics
         val cityBaseline = tmpRect.centerY() - (fmCity.ascent + fmCity.descent) * 0.5f
@@ -632,7 +632,7 @@ object SCurveHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.1f
-        pStroke.color = Color.argb((125 * glass).roundToInt(), 186, 224, 255)
+        pStroke.color = Color.argb((62 * glass).roundToInt(), 186, 224, 255)
         canvas.drawRoundRect(tmpRect, innerPillH * 0.5f, innerPillH * 0.5f, pStroke)
 
         val contentStart = tmpRect.left + 22f

@@ -60,6 +60,9 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [36])
 class ExampleRobolectricTest {
 
+    @get:org.junit.Rule
+    val workManagerRule = WorkManagerTestRule()
+
     @Test
     fun readStringFromContext_matchesHudWidget() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -181,9 +184,6 @@ class ExampleRobolectricTest {
     @Test
     fun widgetScheduleManager_andBackgroundWorker_cancelWhenZeroWidgets() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        runCatching {
-            WorkManager.initialize(context, Configuration.Builder().build())
-        }
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val shadowAlarm = Shadows.shadowOf(alarmManager)

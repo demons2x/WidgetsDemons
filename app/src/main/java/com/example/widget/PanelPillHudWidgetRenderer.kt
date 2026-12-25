@@ -591,7 +591,7 @@ object PanelPillHudWidgetRenderer {
             canvas.drawText(lunarPrefix, cursorX, subY, pText)
             cursorX += pText.measureText(lunarPrefix)
         }
-        drawLocationPinIcon(canvas, cursorX + 11f, subY - 9f, 9.5f, Color.parseColor("#CBD5E1"))
+        drawLocationPinIcon(canvas, cursorX + 11f, subY - 9f, 9.5f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
         canvas.drawText(state.locationName, cursorX + 30f, subY, pText)
         pText.clearShadowLayer()
 
@@ -1011,7 +1011,7 @@ object PanelPillHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.4f
-        pStroke.color = Color.argb((95 * glass).roundToInt(), 185, 212, 242)
+        pStroke.color = Color.argb((48 * glass).roundToInt(), 185, 212, 242)
         canvas.drawRoundRect(barRect, barR, barR, pStroke)
 
         // Glowing filled progress bar clipped inside track

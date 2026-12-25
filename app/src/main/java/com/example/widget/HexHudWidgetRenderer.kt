@@ -766,9 +766,9 @@ object HexHudWidgetRenderer {
 
         pFill.reset()
         pFill.isAntiAlias = true
-        pFill.color = Color.parseColor("#4ADE80")
+        pFill.color = com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB
         pFill.style = Paint.Style.FILL
-        pFill.setShadowLayer(5f, 0f, 1f, Color.argb(155, 74, 222, 128))
+        pFill.setShadowLayer(5f, 0f, 1f, Color.argb(155, 34, 197, 94))
         canvas.drawPath(tmpPath, pFill)
         pFill.clearShadowLayer()
 

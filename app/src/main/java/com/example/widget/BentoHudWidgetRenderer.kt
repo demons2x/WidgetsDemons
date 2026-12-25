@@ -403,7 +403,7 @@ object BentoHudWidgetRenderer {
 
         // Location Pin + City Text
         val locY = infoY.coerceAtMost(r.bottom - 38f)
-        drawLocationPinIcon(canvas, textLeft + 12f, locY - 10f, 11.5f, Color.parseColor("#DCE6F2"))
+        drawLocationPinIcon(canvas, textLeft + 12f, locY - 10f, 11.5f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
         pText.reset()
         pText.flags = CRISP_TEXT_FLAGS
         pText.color = Color.parseColor("#DCE6F2")

@@ -617,7 +617,7 @@ object SplitHudWidgetRenderer {
         }
         val pinCx = lineStartX + prefixW + pinW * 0.5f
         val pinCy = subBaseline - pText.textSize * 0.34f
-        drawSimplePinIcon(canvas, pinCx, pinCy, pinW * 0.44f, Color.parseColor("#E2E8F0"))
+        drawSimplePinIcon(canvas, pinCx, pinCy, pinW * 0.44f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
         canvas.drawText(state.locationName, lineStartX + prefixW + pinW + pinGap, subBaseline, pText)
         pText.clearShadowLayer()
 

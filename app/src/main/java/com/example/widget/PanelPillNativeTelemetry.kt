@@ -61,7 +61,8 @@ internal object PanelPillNativeTelemetry {
         val locationName: String,
         val refreshTitle: String,
         val refreshSub: String,
-        val refreshIconColorArgb: Int
+        val refreshIconColorArgb: Int,
+        val cornerRadiusDp: Int = WidgetCornerRadius.DEFAULT_DP
     )
 
     internal data class PartialDiffResult(
@@ -209,7 +210,76 @@ internal object PanelPillNativeTelemetry {
             locationName = state.locationName,
             refreshTitle = topStatusText,
             refreshSub = subStatusText,
-            refreshIconColorArgb = refreshColor
+            refreshIconColorArgb = refreshColor,
+            cornerRadiusDp = WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp)
+        )
+    }
+
+    @androidx.annotation.DrawableRes
+    fun resolveShellBackgroundRes(cornerRadiusDp: Int): Int {
+        return when (WidgetCornerRadius.clampDp(cornerRadiusDp)) {
+            0 -> R.drawable.bg_widget_pill_shell_00
+            1 -> R.drawable.bg_widget_pill_shell_01
+            2 -> R.drawable.bg_widget_pill_shell_02
+            3 -> R.drawable.bg_widget_pill_shell_03
+            4 -> R.drawable.bg_widget_pill_shell_04
+            5 -> R.drawable.bg_widget_pill_shell_05
+            6 -> R.drawable.bg_widget_pill_shell_06
+            7 -> R.drawable.bg_widget_pill_shell_07
+            8 -> R.drawable.bg_widget_pill_shell_08
+            9 -> R.drawable.bg_widget_pill_shell_09
+            10 -> R.drawable.bg_widget_pill_shell_10
+            11 -> R.drawable.bg_widget_pill_shell_11
+            12 -> R.drawable.bg_widget_pill_shell_12
+            13 -> R.drawable.bg_widget_pill_shell_13
+            14 -> R.drawable.bg_widget_pill_shell_14
+            15 -> R.drawable.bg_widget_pill_shell_15
+            16 -> R.drawable.bg_widget_pill_shell_16
+            17 -> R.drawable.bg_widget_pill_shell_17
+            18 -> R.drawable.bg_widget_pill_shell_18
+            19 -> R.drawable.bg_widget_pill_shell_19
+            20 -> R.drawable.bg_widget_pill_shell_20
+            21 -> R.drawable.bg_widget_pill_shell_21
+            22 -> R.drawable.bg_widget_pill_shell_22
+            23 -> R.drawable.bg_widget_pill_shell_23
+            24 -> R.drawable.bg_widget_pill_shell_24
+            25 -> R.drawable.bg_widget_pill_shell_25
+            26 -> R.drawable.bg_widget_pill_shell_26
+            27 -> R.drawable.bg_widget_pill_shell_27
+            28 -> R.drawable.bg_widget_pill_shell_28
+            29 -> R.drawable.bg_widget_pill_shell_29
+            30 -> R.drawable.bg_widget_pill_shell_30
+            31 -> R.drawable.bg_widget_pill_shell_31
+            32 -> R.drawable.bg_widget_pill_shell_32
+            33 -> R.drawable.bg_widget_pill_shell_33
+            34 -> R.drawable.bg_widget_pill_shell_34
+            35 -> R.drawable.bg_widget_pill_shell_35
+            36 -> R.drawable.bg_widget_pill_shell_36
+            37 -> R.drawable.bg_widget_pill_shell_37
+            38 -> R.drawable.bg_widget_pill_shell_38
+            39 -> R.drawable.bg_widget_pill_shell_39
+            40 -> R.drawable.bg_widget_pill_shell_40
+            41 -> R.drawable.bg_widget_pill_shell_41
+            42 -> R.drawable.bg_widget_pill_shell_42
+            43 -> R.drawable.bg_widget_pill_shell_43
+            44 -> R.drawable.bg_widget_pill_shell_44
+            45 -> R.drawable.bg_widget_pill_shell_45
+            46 -> R.drawable.bg_widget_pill_shell_46
+            47 -> R.drawable.bg_widget_pill_shell_47
+            48 -> R.drawable.bg_widget_pill_shell_48
+            else -> R.drawable.bg_widget_pill_shell
+        }
+    }
+
+    /**
+     * Applies the exact rounded-corner outer glass shell drawable (0..48 dp) to
+     * `R.id.widget_root` in original glass mode ONLY (never alters Honor mode).
+     */
+    fun applyShellCornerBackground(views: RemoteViews, cornerRadiusDp: Int) {
+        views.setInt(
+            R.id.widget_root,
+            "setBackgroundResource",
+            resolveShellBackgroundRes(cornerRadiusDp)
         )
     }
 
@@ -311,6 +381,11 @@ internal object PanelPillNativeTelemetry {
         val hasAnyTile = showTopRow || showBottomRow
         val showWeather = cfg.showWeatherSection
         val hasRightColumn = showWeather || hasAnyTile
+
+        // 0. Original glass mode outer shell corner radius (0..48 dp); leave Honor mode untouched
+        if (!HonorGlassMode.isActive(context)) {
+            applyShellCornerBackground(views, desiredNative.cornerRadiusDp)
+        }
 
         // 1. Symmetric spacingScale-based outer padding & gaps (independent of reported size)
         val outerPadX = (10f * spacing * density).roundToInt().coerceIn(4, 36)
@@ -620,6 +695,12 @@ internal object PanelPillNativeTelemetry {
         val views = RemoteViews(packageName, layoutResId)
         val changedIds = LinkedHashSet<Int>(12)
         var changedFields = 0
+
+        if (prev.cornerRadiusDp != curr.cornerRadiusDp && layoutResId != R.layout.widget_panel_pill_hud_hg) {
+            applyShellCornerBackground(views, curr.cornerRadiusDp)
+            changedIds.add(R.id.widget_root)
+            changedFields++
+        }
 
         if (!curr.isFlipClock && prev.clockFormatPattern != curr.clockFormatPattern) {
             views.setCharSequence(R.id.hud_native_clock, "setFormat12Hour", curr.clockFormatPattern)

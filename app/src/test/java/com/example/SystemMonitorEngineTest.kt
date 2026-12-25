@@ -42,6 +42,9 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [36])
 class SystemMonitorEngineTest {
 
+    @get:org.junit.Rule
+    val workManagerRule = WorkManagerTestRule()
+
     private class FakeClock(
         var elapsedMs: Long = 10_000L,
         var wallMs: Long = 1_765_000_000_000L

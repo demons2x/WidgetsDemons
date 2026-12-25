@@ -587,6 +587,8 @@ internal class ComboHudWidgetHost(
         return RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
             if (honorActive) {
                 HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
+            } else if (usesNativeTelemetry) {
+                PanelPillNativeTelemetry.applyShellCornerBackground(this, state.customization.widgetCornerRadiusDp)
             }
             if (renderedImageUri != null && needsWeatherBitmap) {
                 setImageViewUri(R.id.hud_widget_image, renderedImageUri)
@@ -846,6 +848,8 @@ internal class ComboHudWidgetHost(
                         val partialViews = RemoteViews(appContext.packageName, resolvedLayoutRes).apply {
                             if (honorActive) {
                                 HonorGlassMode.applyRootCornerBackground(this, state.customization.widgetCornerRadiusDp)
+                            } else {
+                                PanelPillNativeTelemetry.applyShellCornerBackground(this, state.customization.widgetCornerRadiusDp)
                             }
                             if (highResUri != null && needsWeatherBitmap) {
                                 setImageViewUri(R.id.hud_widget_image, highResUri)

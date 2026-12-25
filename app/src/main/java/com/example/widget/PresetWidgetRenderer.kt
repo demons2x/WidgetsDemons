@@ -461,13 +461,30 @@ object PresetWidgetRenderer {
             typeface = fonts.vietnam
             setShadowLayer(3f, 0f, 1f, Color.argb(90, 0, 0, 0))
         }
+        val pinR = 11.5f * fontScale
+        val pinCx = inner.left + pinR
+        val pinCy = dateLineY + 54f - subPaint.textSize * 0.32f
+        val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB
+            style = Paint.Style.FILL
+        }
+        val pinPath = Path().apply {
+            moveTo(pinCx, pinCy + pinR * 1.1f)
+            cubicTo(pinCx - pinR * 0.95f, pinCy + pinR * 0.2f, pinCx - pinR * 0.95f, pinCy - pinR * 0.92f, pinCx, pinCy - pinR * 0.92f)
+            cubicTo(pinCx + pinR * 0.95f, pinCy - pinR * 0.92f, pinCx + pinR * 0.95f, pinCy + pinR * 0.2f, pinCx, pinCy + pinR * 1.1f)
+            close()
+        }
+        canvas.drawPath(pinPath, pinPaint)
+        pinPaint.color = Color.argb(200, 20, 24, 32)
+        canvas.drawCircle(pinCx, pinCy - pinR * 0.18f, pinR * 0.34f, pinPaint)
+
         val subLine = buildString {
-            append("📍 ").append(state.locationName)
+            append(state.locationName)
             if (state.customization.showLunarDate) {
                 append("  •  ").append(state.lunarDateText)
             }
         }
-        canvas.drawText(subLine, inner.left, dateLineY + 54f, subPaint)
+        canvas.drawText(subLine, inner.left + pinR * 2f + 10f, dateLineY + 54f, subPaint)
     }
 
     private fun drawSingleFlipCard(

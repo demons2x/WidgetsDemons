@@ -41,6 +41,9 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(sdk = [36])
 class Phase4WeatherCacheAndApiKeyTest {
 
+    @get:org.junit.Rule
+    val workManagerRule = WorkManagerTestRule()
+
     private val baseNowMs = 1_765_000_000_000L
     private val lat = 21.0285
     private val lon = 105.8542

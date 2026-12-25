@@ -35,6 +35,18 @@ object StaticGlassRenderer {
         const val OUTER_SHELL_MAX_TINT = 36f
         const val INNER_PANEL_MAX_TINT = 28f
 
+        // Shared location pin green (#22C55E) used by all 12 widget renderers and XML vector icons.
+        const val LOCATION_PIN_COLOR_ARGB: Int = 0xFF22C55E.toInt()
+
+        // Softer glass border stroke opacities (~50% of original alpha) for smooth AA edges with zero new effects.
+        const val OUTER_DARK_CONTOUR_ALPHA = 38
+        const val INNER_DARK_CONTOUR_ALPHA = 22
+        val OUTER_INNER_RIDGE_ALPHAS = intArrayOf(102, 36, 18, 38, 99)
+        val INNER_INNER_RIDGE_ALPHAS = intArrayOf(80, 26, 13, 28, 77)
+        val OUTER_SPECULAR_RIM_ALPHAS = intArrayOf(112, 66, 36, 68, 108)
+        val INNER_SPECULAR_RIM_ALPHAS = intArrayOf(91, 49, 26, 51, 88)
+        val TILE_SPECULAR_RIM_ALPHAS = intArrayOf(91, 41, 28, 43, 83)
+
         val SKY_SHEEN_TOP = Color.rgb(214, 228, 248)
         val CAUSTIC_BOTTOM_TINT = Color.rgb(220, 214, 228)
         val MENISCUS_TOP_COLOR = Color.rgb(226, 238, 255)
@@ -209,41 +221,46 @@ object StaticGlassRenderer {
             floatArrayOf(1.3f, 0.80f), floatArrayOf(0.32f, 0.68f)
         )
 
-        // Crisp inner wet-glass ridge highlight right inside the rim
+        // Crisp inner wet-glass ridge highlight right inside the rim (halved opacity)
+        val ridgeAlphas = if (isOuterShell) Tokens.OUTER_INNER_RIDGE_ALPHAS else Tokens.INNER_INNER_RIDGE_ALPHAS
         borderPaint.alpha = 255
         borderPaint.strokeWidth = if (isOuterShell) 2.4f else 1.8f
         borderPaint.shader = MemoryManagementEngine.getOrCreateLinearGradient(
             bounds.left, bounds.top, bounds.left, bounds.bottom,
             intArrayOf(
-                Color.argb(if (isOuterShell) 205 else 160, 255, 255, 255),
-                Color.argb(if (isOuterShell) 72 else 52, 215, 232, 250),
-                Color.argb(if (isOuterShell) 36 else 26, 200, 216, 238),
-                Color.argb(if (isOuterShell) 76 else 56, 240, 234, 248),
-                Color.argb(if (isOuterShell) 198 else 154, 255, 252, 255)
+                Color.argb(ridgeAlphas[0], 255, 255, 255),
+                Color.argb(ridgeAlphas[1], 215, 232, 250),
+                Color.argb(ridgeAlphas[2], 200, 216, 238),
+                Color.argb(ridgeAlphas[3], 240, 234, 248),
+                Color.argb(ridgeAlphas[4], 255, 252, 255)
             ),
             Tokens.STOPS_RIM_5
         )
         canvas.drawPath(path, borderPaint)
         canvas.restore()
 
-        // Layer 5 — Glass border (outer dark micro-contour + silver-white specular perimeter hairline)
+        // Layer 5 — Soft glass border (outer dark micro-contour + silver-white specular perimeter hairline)
+        val rimAlphas = if (isOuterShell) Tokens.OUTER_SPECULAR_RIM_ALPHAS else Tokens.INNER_SPECULAR_RIM_ALPHAS
         borderPaint.reset()
         borderPaint.isAntiAlias = true
         borderPaint.style = Paint.Style.STROKE
         borderPaint.strokeJoin = Paint.Join.ROUND
         borderPaint.strokeWidth = (cornerBevelWidth + 1.4f).coerceIn(2.4f, 3.6f)
-        borderPaint.color = Color.argb(if (isOuterShell) 76 else 44, 0, 0, 0)
+        borderPaint.color = Color.argb(
+            if (isOuterShell) Tokens.OUTER_DARK_CONTOUR_ALPHA else Tokens.INNER_DARK_CONTOUR_ALPHA,
+            0, 0, 0
+        )
         canvas.drawPath(path, borderPaint)
 
         borderPaint.strokeWidth = (cornerBevelWidth * 1.25f).coerceIn(1.5f, 2.3f)
         borderPaint.shader = MemoryManagementEngine.getOrCreateLinearGradient(
             bounds.left, bounds.top, bounds.left, bounds.bottom,
             intArrayOf(
-                Color.argb(if (isOuterShell) 224 else 182, 255, 255, 255),
-                Color.argb(if (isOuterShell) 132 else 98, 222, 238, 255),
-                Color.argb(if (isOuterShell) 72 else 52, 198, 216, 238),
-                Color.argb(if (isOuterShell) 136 else 102, 240, 234, 248),
-                Color.argb(if (isOuterShell) 216 else 176, 255, 252, 255)
+                Color.argb(rimAlphas[0], 255, 255, 255),
+                Color.argb(rimAlphas[1], 222, 238, 255),
+                Color.argb(rimAlphas[2], 198, 216, 238),
+                Color.argb(rimAlphas[3], 240, 234, 248),
+                Color.argb(rimAlphas[4], 255, 252, 255)
             ),
             Tokens.STOPS_RIM_5
         )
@@ -385,7 +402,8 @@ object StaticGlassRenderer {
         drawLayeredShaderRoundRect(canvas, rect, cornerRadius, 2.6f, borderPaint, floatArrayOf(1.35f, 0.82f), floatArrayOf(0.32f, 0.72f))
         canvas.restore()
 
-        // Layer 5 — Crisp specular outer hairline rim
+        // Layer 5 — Soft specular outer hairline rim (halved opacity)
+        val tileRim = Tokens.TILE_SPECULAR_RIM_ALPHAS
         borderPaint.reset()
         borderPaint.isAntiAlias = true
         borderPaint.style = Paint.Style.STROKE
@@ -393,11 +411,11 @@ object StaticGlassRenderer {
         borderPaint.shader = MemoryManagementEngine.getOrCreateLinearGradient(
             rect.left, rect.top, rect.left, rect.bottom,
             intArrayOf(
-                Color.argb(182, 255, 255, 255),
-                Color.argb(82, 224, 236, 250),
-                Color.argb(56, 200, 216, 238),
-                Color.argb(86, 238, 234, 248),
-                Color.argb(166, 255, 255, 255)
+                Color.argb(tileRim[0], 255, 255, 255),
+                Color.argb(tileRim[1], 224, 236, 250),
+                Color.argb(tileRim[2], 200, 216, 238),
+                Color.argb(tileRim[3], 238, 234, 248),
+                Color.argb(tileRim[4], 255, 255, 255)
             ),
             Tokens.STOPS_RIM_5
         )

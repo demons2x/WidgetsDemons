@@ -365,7 +365,13 @@ object OrbGlassHudWidgetRenderer {
         val top = b.top
         val bot = b.bottom
         val topFlatHalfW = (layout.orbR * 0.88f).coerceIn(132f, 174f)
-        val cornerR = outerCornerRadius.coerceIn(0f, minOf(topFlatHalfW * 0.65f, b.height() * 0.24f))
+        val maxLogicalCorner = com.example.model.WidgetCornerRadius.toLogicalRadius(
+            cornerRadiusDp = com.example.model.WidgetCornerRadius.MAX_DP,
+            logicalHeight = BASE_H
+        ).coerceAtLeast(1f)
+        val cornerFraction = (outerCornerRadius / maxLogicalCorner).coerceIn(0f, 1f)
+        val maxPodCorner = minOf(topFlatHalfW * 0.92f, b.height() * 0.32f)
+        val cornerR = cornerFraction * maxPodCorner
         val neckTopY = layout.discCy - layout.discR * 0.56f
         val neckBotY = layout.discCy + layout.discR * 0.56f
 
@@ -666,10 +672,10 @@ object OrbGlassHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.2f
-        pStroke.color = Color.argb((125 * glass).roundToInt(), 215, 232, 250)
+        pStroke.color = Color.argb((62 * glass).roundToInt(), 215, 232, 250)
         canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, pStroke)
 
-        drawLocationPinIcon(canvas, tmpRect.left + 23f, tmpRect.centerY(), 9f, Color.parseColor("#E2E8F0"))
+        drawLocationPinIcon(canvas, tmpRect.left + 23f, tmpRect.centerY(), 9f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
         val fmCity = pText.fontMetrics
         val cityBase = tmpRect.centerY() - (fmCity.ascent + fmCity.descent) * 0.5f
         canvas.drawText(state.locationName, tmpRect.left + 40f, cityBase, pText)
@@ -833,7 +839,7 @@ object OrbGlassHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.6f
-        pStroke.color = Color.argb((180 * glass).roundToInt(), 230, 245, 255)
+        pStroke.color = Color.argb((90 * glass).roundToInt(), 230, 245, 255)
         canvas.drawOval(tmpRect2, pStroke)
 
         // Glass Orb Drop Shadow
@@ -962,7 +968,7 @@ object OrbGlassHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.6f
-        pStroke.color = Color.argb((110 * glass).roundToInt(), 210, 232, 252)
+        pStroke.color = Color.argb((55 * glass).roundToInt(), 210, 232, 252)
         canvas.drawCircle(cx, cy, innerR, pStroke)
 
         val enabledTabs = buildList {

@@ -607,10 +607,10 @@ object RingGridHudWidgetRenderer {
         pStroke.isAntiAlias = true
         pStroke.style = Paint.Style.STROKE
         pStroke.strokeWidth = 1.3f
-        pStroke.color = Color.argb((125 * glass).roundToInt(), 220, 236, 252)
+        pStroke.color = Color.argb((62 * glass).roundToInt(), 220, 236, 252)
         canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, pStroke)
 
-        drawLocationPinIcon(canvas, tmpRect.left + 30f, tmpRect.centerY(), 11f, Color.parseColor("#E2E8F0"))
+        drawLocationPinIcon(canvas, tmpRect.left + 30f, tmpRect.centerY(), 11f, com.example.graphics.StaticGlassRenderer.Tokens.LOCATION_PIN_COLOR_ARGB)
 
         val fmCity = pText.fontMetrics
         val cityBaseline = tmpRect.centerY() - (fmCity.ascent + fmCity.descent) * 0.5f
