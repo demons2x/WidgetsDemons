@@ -20,4 +20,4 @@ debug.keystore
 *.keystore.base64
 *.keystore
 *.jks
-
+public/
