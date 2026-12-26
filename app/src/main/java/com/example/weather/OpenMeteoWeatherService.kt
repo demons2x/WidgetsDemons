@@ -397,7 +397,7 @@ object OpenMeteoWeatherClient {
                     tempC = temp.toFloat(),
                     apparentTempC = (dto.apparentTemperature?.getOrNull(i)?.takeIf { it.isFinite() } ?: temp).toFloat(),
                     humidityPercent = dto.relativeHumidity2m?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
-                    precipitationProbPercent = dto.precipitationProbability?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
+                    precipitationProbPercent = dto.precipitationProbability?.getOrNull(i)?.coerceIn(0, 100),
                     precipitationMm = (
                         dto.precipitation?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 }
                             ?: listOfNotNull(
@@ -465,7 +465,7 @@ object OpenMeteoWeatherClient {
                     sunriseLabel = sunrise,
                     sunsetLabel = sunset,
                     uvIndexMax = (dto.uvIndexMax?.getOrNull(i)?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
-                    precipitationProbMax = dto.precipitationProbabilityMax?.getOrNull(i)?.coerceIn(0, 100) ?: 0,
+                    precipitationProbMax = dto.precipitationProbabilityMax?.getOrNull(i)?.coerceIn(0, 100),
                     precipitationSumMm = (dto.precipitationSum?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     windSpeedMaxKmh = (dto.windSpeedMaxKmh?.getOrNull(i)?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat()
                 )

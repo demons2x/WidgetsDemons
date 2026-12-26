@@ -448,7 +448,7 @@ object WeatherServiceClient {
                     tempC = stepTemp,
                     apparentTempC = computeApparentTempC(stepTemp, stepHum, stepWindMs),
                     humidityPercent = stepHum,
-                    precipitationProbPercent = 0,
+                    precipitationProbPercent = null,
                     precipitationMm = stepPrecip,
                     weatherCode = stepWmo,
                     windSpeedKmh = stepWindMs * 3.6f,
@@ -541,7 +541,7 @@ object WeatherServiceClient {
                 sunriseLabel = "--:--",
                 sunsetLabel = "--:--",
                 uvIndexMax = 0f,
-                precipitationProbMax = 0,
+                precipitationProbMax = null,
                 precipitationSumMm = acc.precipSum,
                 windSpeedMaxKmh = acc.maxWindKmh
             )

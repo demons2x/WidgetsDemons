@@ -157,7 +157,7 @@ data class HourlyForecastPoint(
     val tempC: Float,
     val apparentTempC: Float,
     val humidityPercent: Int,
-    val precipitationProbPercent: Int,
+    val precipitationProbPercent: Int? = null,
     val precipitationMm: Float,
     val weatherCode: Int,
     val windSpeedKmh: Float,
@@ -175,7 +175,7 @@ data class DailyForecastPoint(
     val sunriseLabel: String,
     val sunsetLabel: String,
     val uvIndexMax: Float,
-    val precipitationProbMax: Int,
+    val precipitationProbMax: Int? = null,
     val precipitationSumMm: Float,
     val windSpeedMaxKmh: Float
 )

@@ -94,7 +94,7 @@ object ConditionalRenderingEngine {
                     highLowTempKey = "${state.highTempC}|${state.lowTempC}|${state.useFahrenheit}",
                     weatherConditionKey = "${state.weatherCode}|${state.weatherEffect.name}|${state.isDay}|${state.isWeatherLoading}|${state.isWeatherStale}|${state.weatherSource.name}|${state.weatherConditionLabel}|wm=$weatherUpdatedAtMinute",
                     humidityPercent = state.humidityPercent,
-                    windUvKey = "${state.windSpeedKmh?.roundToInt()}|${state.windSpeedUnit.name}",
+                    windUvKey = "${state.windSpeedKmh?.roundToInt()}|${state.windSpeedUnit.name}|${state.uvIndex?.roundToInt()}",
                     batteryKey = "${state.batteryPercent}|${state.batteryAvailable}|${state.isCharging}",
                     thermalKey = "${(state.batteryTempC * 10f).roundToInt()}|${state.batteryTempAvailable}",
                     ramKey = "${state.ramUsedPercent}|${state.ramAvailable}|${(state.ramUsedGb * 10f).roundToInt()}|${(state.ramTotalGb * 10f).roundToInt()}",

@@ -321,12 +321,22 @@ fun WeatherDetailsScreen(
         }
 
         item(key = "metric_row_3") {
-            SunTimesTile(
-                sunriseLabel = hudState.sunriseLabel,
-                sunsetLabel = hudState.sunsetLabel,
-                accent = tokens.accentAmber,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                WeatherDetailTile(
+                    icon = Icons.Default.WbSunny,
+                    label = "Chỉ số UV",
+                    value = hudState.uvIndex?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
+                    subValue = if (hudState.uvIndex != null) HudTelemetryMetrics.formatUvCategory(hudState.uvIndex) else "--",
+                    accent = tokens.accentAmber,
+                    modifier = Modifier.weight(1f)
+                )
+                SunTimesTile(
+                    sunriseLabel = hudState.sunriseLabel,
+                    sunsetLabel = hudState.sunsetLabel,
+                    accent = tokens.accentAmber,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         if (next12Hours.isNotEmpty()) {
@@ -465,7 +475,7 @@ fun HourlyForecastScreen(
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "${pt.precipitationProbPercent}%",
+                                text = pt.precipitationProbPercent?.let { "$it%" } ?: "--",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = tokens.accentBlue
                             )
@@ -609,12 +619,16 @@ private fun DailyForecastCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "Mưa: ${point.precipitationProbMax}% (${String.format(Locale.US, "%.1fmm", point.precipitationSumMm)})",
+                "Mưa: ${point.precipitationProbMax?.let { "$it%" } ?: "--"} (${String.format(Locale.US, "%.1fmm", point.precipitationSumMm)})",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )
             Text(
-                "Gió $windSpeedFormatted",
+                if (point.uvIndexMax > 0f) {
+                    "UV ${String.format(Locale.US, "%.1f", point.uvIndexMax)} • Gió $windSpeedFormatted"
+                } else {
+                    "UV -- • Gió $windSpeedFormatted"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )
@@ -666,7 +680,7 @@ private fun HourlyCompactChip(point: HourlyForecastPoint, useFahrenheit: Boolean
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
-                    text = "${point.precipitationProbPercent}%",
+                    text = point.precipitationProbPercent?.let { "$it%" } ?: "--",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = tokens.glassTextSecondary,
                     maxLines = 1

@@ -759,10 +759,14 @@ object WeatherFusionEngine {
 
         val activeSources = ordered.map { it.source }
         val crossCheckNames = ordered.drop(1).map { it.providerName }
-        val summaryParts = ArrayList<String>(2)
+        val uvProviderLabel = ordered.firstOrNull { it.source == uvSource }?.providerName
+        val summaryParts = ArrayList<String>(3)
         summaryParts.add(anchor.providerName)
         if (crossCheckNames.isNotEmpty()) {
             summaryParts.add("Đối chiếu ${crossCheckNames.joinToString(", ")}")
+        }
+        if (uvProviderLabel != null && uvSource != resolvedSource) {
+            summaryParts.add("UV: $uvProviderLabel")
         }
         val sourceSummary = summaryParts.joinToString(" • ")
 
@@ -859,7 +863,14 @@ object WeatherFusionEngine {
             } else {
                 listOfNotNull(s1?.uvIndex, s2?.uvIndex).firstOrNull { it.isFinite() && it in 0.001f..18f } ?: 0f
             }
-            if (uv == base.uvIndex) base else base.copy(uvIndex = uv)
+            val precipProb = base.precipitationProbPercent?.takeIf { it in 0..100 }
+                ?: listOfNotNull(s1?.precipitationProbPercent, s2?.precipitationProbPercent)
+                    .firstOrNull { it in 0..100 }
+            if (uv == base.uvIndex && precipProb == base.precipitationProbPercent) {
+                base
+            } else {
+                base.copy(uvIndex = uv, precipitationProbPercent = precipProb)
+            }
         }
     }
 
@@ -887,10 +898,18 @@ object WeatherFusionEngine {
             } else {
                 listOfNotNull(s1?.uvIndexMax, s2?.uvIndexMax).firstOrNull { it.isFinite() && it in 0.001f..18f } ?: 0f
             }
-            if (sunrise == base.sunriseLabel && sunset == base.sunsetLabel && uvMax == base.uvIndexMax) {
+            val precipProbMax = base.precipitationProbMax?.takeIf { it in 0..100 }
+                ?: listOfNotNull(s1?.precipitationProbMax, s2?.precipitationProbMax)
+                    .firstOrNull { it in 0..100 }
+            if (sunrise == base.sunriseLabel && sunset == base.sunsetLabel && uvMax == base.uvIndexMax && precipProbMax == base.precipitationProbMax) {
                 base
             } else {
-                base.copy(sunriseLabel = sunrise, sunsetLabel = sunset, uvIndexMax = uvMax)
+                base.copy(
+                    sunriseLabel = sunrise,
+                    sunsetLabel = sunset,
+                    uvIndexMax = uvMax,
+                    precipitationProbMax = precipProbMax
+                )
             }
         }
     }
@@ -1163,8 +1182,11 @@ object WeatherFusionEngine {
                 val blendedApparent = trimmedWeightedMean(pts.map { (w, p) -> p.apparentTempC to w }, 5f) ?: base.apparentTempC
                 val blendedHumidity = (weightedMean(pts.map { (w, p) -> p.humidityPercent.toFloat() to w })?.roundToInt()
                     ?: base.humidityPercent).coerceIn(5, 100)
-                val blendedProb = (weightedMean(pts.map { (w, p) -> p.precipitationProbPercent.toFloat() to w })?.roundToInt()
-                    ?: base.precipitationProbPercent).coerceIn(0, 100)
+                val blendedProb = weightedMean(
+                    pts.mapNotNull { (w, p) ->
+                        p.precipitationProbPercent?.takeIf { it in 0..100 }?.toFloat()?.let { it to w }
+                    }
+                )?.roundToInt()?.coerceIn(0, 100)
                 val blendedMm = (weightedMean(pts.map { (w, p) -> p.precipitationMm to w }) ?: base.precipitationMm).coerceAtLeast(0f)
                 val blendedWind = (weightedMean(pts.map { (w, p) -> p.windSpeedKmh to w }) ?: base.windSpeedKmh).coerceAtLeast(0f)
                 val blendedUv = (weightedMean(pts.filter { it.second.uvIndex > 0f }.map { (w, p) -> p.uvIndex to w })
@@ -1218,8 +1240,11 @@ object WeatherFusionEngine {
                 }
                 val maxT = trimmedWeightedMean(pts.map { (w, p) -> p.maxTempC to w }, 5f) ?: base.maxTempC
                 val minT = trimmedWeightedMean(pts.map { (w, p) -> p.minTempC to w }, 5f) ?: base.minTempC
-                val probMax = (weightedMean(pts.map { (w, p) -> p.precipitationProbMax.toFloat() to w })?.roundToInt()
-                    ?: base.precipitationProbMax).coerceIn(0, 100)
+                val probMax = weightedMean(
+                    pts.mapNotNull { (w, p) ->
+                        p.precipitationProbMax?.takeIf { it in 0..100 }?.toFloat()?.let { it to w }
+                    }
+                )?.roundToInt()?.coerceIn(0, 100)
                 val precipSum = (weightedMean(pts.map { (w, p) -> p.precipitationSumMm to w }) ?: base.precipitationSumMm).coerceAtLeast(0f)
                 val windMax = (weightedMean(pts.map { (w, p) -> p.windSpeedMaxKmh to w }) ?: base.windSpeedMaxKmh).coerceAtLeast(0f)
                 val uvMax = (weightedMean(pts.filter { it.second.uvIndexMax > 0f }.map { (w, p) -> p.uvIndexMax to w })

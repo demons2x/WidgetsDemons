@@ -479,7 +479,7 @@ object WeatherApiComClient {
                     tempC = temp.toFloat(),
                     apparentTempC = (h.feelslikeC?.takeIf { it.isFinite() } ?: temp).toFloat(),
                     humidityPercent = h.humidity?.coerceIn(0, 100) ?: 0,
-                    precipitationProbPercent = h.chanceOfRain?.coerceIn(0, 100) ?: 0,
+                    precipitationProbPercent = h.chanceOfRain?.coerceIn(0, 100),
                     precipitationMm = (h.precipMm?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     weatherCode = wmo,
                     windSpeedKmh = (h.windKph?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
@@ -540,7 +540,7 @@ object WeatherApiComClient {
                     sunriseLabel = formatAstroTo24Hour(item.astro?.sunrise),
                     sunsetLabel = formatAstroTo24Hour(item.astro?.sunset),
                     uvIndexMax = (day.uv?.takeIf { it.isFinite() && it in 0.0..18.0 } ?: 0.0).toFloat(),
-                    precipitationProbMax = day.dailyChanceOfRain?.coerceIn(0, 100) ?: 0,
+                    precipitationProbMax = day.dailyChanceOfRain?.coerceIn(0, 100),
                     precipitationSumMm = (day.totalprecipMm?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat(),
                     windSpeedMaxKmh = (day.maxwindKph?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0).toFloat()
                 )
