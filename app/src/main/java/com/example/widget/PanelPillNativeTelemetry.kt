@@ -3,6 +3,8 @@ package com.example.widget
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.util.TypedValue
 import android.view.View
@@ -62,7 +64,14 @@ internal object PanelPillNativeTelemetry {
         val refreshTitle: String,
         val refreshSub: String,
         val refreshIconColorArgb: Int,
-        val cornerRadiusDp: Int = WidgetCornerRadius.DEFAULT_DP
+        val cornerRadiusDp: Int = WidgetCornerRadius.DEFAULT_DP,
+        val displayLocationText: String = locationName
+    )
+
+    internal data class LastLayoutMetrics(
+        val widgetWidthDp: Float,
+        val spacingScale: Float,
+        val subDateSp: Float
     )
 
     internal data class PartialDiffResult(
@@ -73,6 +82,7 @@ internal object PanelPillNativeTelemetry {
 
     private val lastSentByWidget = ConcurrentHashMap<Int, SentTelemetryState>()
     private val lastNativeSentByWidget = ConcurrentHashMap<Int, SentNativeState>()
+    private val lastLayoutMetricsByWidget = ConcurrentHashMap<Int, LastLayoutMetrics>()
 
     private val TELEMETRY_ONLY_FIELDS = setOf(
         StateField.BATTERY,
@@ -82,6 +92,13 @@ internal object PanelPillNativeTelemetry {
     )
 
     private const val PROGRESS_MAX = 100
+    internal const val LOCATION_MAX_TEXT_SP = 8.5f
+    internal const val LOCATION_MIN_TEXT_SP = 6.0f
+    private const val LOCATION_SEPARATOR = " - "
+    private const val LEFT_COLUMN_WEIGHT = 435f / 1000f
+    private const val LEFT_COLUMN_INNER_PAD_DP = 6f // 4dp left + 2dp right
+    private const val PIN_ICON_TOTAL_DP = 13f // 9dp icon + 2dp start + 2dp end
+    private const val LOCATION_FIT_MARGIN_DP = 1f
     private val RAM_ACCENT = Color.parseColor("#B967FF")
     private val RAM_SPEC_COLOR = Color.parseColor("#F4E5FF")
     private val STORAGE_ACCENT = Color.parseColor("#24CEFF")
@@ -119,11 +136,13 @@ internal object PanelPillNativeTelemetry {
     fun clearWidget(appWidgetId: Int) {
         lastSentByWidget.remove(appWidgetId)
         lastNativeSentByWidget.remove(appWidgetId)
+        lastLayoutMetricsByWidget.remove(appWidgetId)
     }
 
     fun clearAll() {
         lastSentByWidget.clear()
         lastNativeSentByWidget.clear()
+        lastLayoutMetricsByWidget.clear()
     }
 
     /**
@@ -179,13 +198,121 @@ internal object PanelPillNativeTelemetry {
         }
     }
 
-    fun computeDesiredNativeState(state: HudTelemetryState): SentNativeState {
+    internal fun computeLocationAvailableWidthPx(
+        context: Context,
+        showLunar: Boolean,
+        lunarText: String,
+        widgetWidthDp: Float,
+        spacingScale: Float,
+        subDateSp: Float
+    ): Float {
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        val spacing = spacingScale.coerceIn(0.85f, 1.15f)
+        val safeWidthDp = widgetWidthDp.coerceAtLeast(160f)
+
+        val outerPadX = (10f * spacing * density).roundToInt().coerceIn(4, 36)
+        val colGapDp = (8f * spacing).coerceIn(5f, 12f)
+        val contentWidthPx = (safeWidthDp * density - outerPadX * 2f - colGapDp * density).coerceAtLeast(0f)
+        val leftColWidthPx = contentWidthPx * LEFT_COLUMN_WEIGHT
+        val rowWidthPx = (leftColWidthPx - LEFT_COLUMN_INNER_PAD_DP * density).coerceAtLeast(0f)
+
+        val lunarWidthPx = if (showLunar && lunarText.isNotEmpty()) {
+            val lunarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, subDateSp, dm)
+            }
+            lunarPaint.measureText(lunarText)
+        } else {
+            0f
+        }
+        return (rowWidthPx - lunarWidthPx - PIN_ICON_TOTAL_DP * density).coerceAtLeast(0f)
+    }
+
+    internal fun resolveDisplayLocationText(
+        context: Context,
+        locationName: String,
+        showLunar: Boolean,
+        lunarText: String,
+        widgetWidthDp: Float,
+        spacingScale: Float,
+        subDateSp: Float
+    ): String {
+        val trimmed = locationName.trim()
+        if (trimmed.isEmpty()) return ""
+        val sepIndex = trimmed.indexOf(LOCATION_SEPARATOR)
+        if (sepIndex <= 0) return trimmed
+
+        val availPx = computeLocationAvailableWidthPx(
+            context = context,
+            showLunar = showLunar,
+            lunarText = lunarText,
+            widgetWidthDp = widgetWidthDp,
+            spacingScale = spacingScale,
+            subDateSp = subDateSp
+        )
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        val minPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, LOCATION_MIN_TEXT_SP, dm)
+        }
+        val usablePx = (availPx - LOCATION_FIT_MARGIN_DP * density).coerceAtLeast(0f)
+        return if (minPaint.measureText(trimmed) <= usablePx) {
+            trimmed
+        } else {
+            trimmed.substring(0, sepIndex).trim().ifEmpty { trimmed }
+        }
+    }
+
+    private fun resolveLegacyLocationTextSizeSp(
+        context: Context,
+        displayLocationText: String,
+        showLunar: Boolean,
+        lunarText: String,
+        widgetWidthDp: Float,
+        spacingScale: Float,
+        subDateSp: Float
+    ): Float {
+        val maxSp = subDateSp.coerceIn(LOCATION_MIN_TEXT_SP, LOCATION_MAX_TEXT_SP)
+        if (displayLocationText.isEmpty()) return maxSp
+        val availPx = computeLocationAvailableWidthPx(
+            context = context,
+            showLunar = showLunar,
+            lunarText = lunarText,
+            widgetWidthDp = widgetWidthDp,
+            spacingScale = spacingScale,
+            subDateSp = subDateSp
+        )
+        val dm = context.resources.displayMetrics
+        val usablePx = (availPx - LOCATION_FIT_MARGIN_DP * dm.density.coerceAtLeast(1f)).coerceAtLeast(0f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        var sp = maxSp
+        while (sp > LOCATION_MIN_TEXT_SP) {
+            paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
+            if (paint.measureText(displayLocationText) <= usablePx) return sp
+            sp = (sp - 0.5f).coerceAtLeast(LOCATION_MIN_TEXT_SP)
+        }
+        return LOCATION_MIN_TEXT_SP
+    }
+
+    fun computeDesiredNativeState(
+        state: HudTelemetryState,
+        displayLocationTextOverride: String? = null
+    ): SentNativeState {
         val cfg = state.customization
         val telemetry = computeDesiredState(state)
         val flipClock = isFlipClockStyle(state)
         val showLunar = cfg.showLunarDate && state.lunarDateText.isNotBlank()
         val lunarText = if (showLunar) "${state.lunarDateText} •" else ""
         val hasLocation = state.locationName.isNotBlank()
+        val displayLocation = if (hasLocation) {
+            displayLocationTextOverride ?: state.locationName
+        } else {
+            ""
+        }
         val syncStampMillis = if (state.weatherUpdatedAtMillis > 0L) {
             state.weatherUpdatedAtMillis
         } else {
@@ -211,7 +338,8 @@ internal object PanelPillNativeTelemetry {
             refreshTitle = topStatusText,
             refreshSub = subStatusText,
             refreshIconColorArgb = refreshColor,
-            cornerRadiusDp = WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp)
+            cornerRadiusDp = WidgetCornerRadius.clampDp(cfg.widgetCornerRadiusDp),
+            displayLocationText = displayLocation
         )
     }
 
@@ -370,7 +498,22 @@ internal object PanelPillNativeTelemetry {
         val sizeFactor = min(safeWidthDp / 360f, safeHeightDp / 148f).coerceIn(0.84f, 1.12f)
         val effectiveScale = (sizeFactor * fontScale).coerceIn(0.78f, 1.18f)
 
-        val desiredNative = computeDesiredNativeState(state)
+        val subDateSp = (8.5f * effectiveScale).coerceIn(7.0f, 10.5f)
+        val baseDesiredNative = computeDesiredNativeState(state)
+        val displayLocation = if (baseDesiredNative.hasLocation) {
+            resolveDisplayLocationText(
+                context = context,
+                locationName = baseDesiredNative.locationName,
+                showLunar = baseDesiredNative.showLunar,
+                lunarText = baseDesiredNative.lunarText,
+                widgetWidthDp = safeWidthDp,
+                spacingScale = spacing,
+                subDateSp = subDateSp
+            )
+        } else {
+            ""
+        }
+        val desiredNative = baseDesiredNative.copy(displayLocationText = displayLocation)
         val desired = desiredNative.telemetry
         val showBattery = desired.battery.visible
         val showTemp = desired.temp.visible
@@ -437,9 +580,8 @@ internal object PanelPillNativeTelemetry {
         }
 
         // 4. Left Zone: Date, lunar + location, and bottom sync/refresh pill
-        // On API 26+, XML autoSizeTextType="uniform" handles date & refresh text dynamically
+        // On API 26+, XML autoSizeTextType="uniform" handles date, location & refresh text dynamically
         // against the ACTUAL launcher width so we avoid calling setTextViewTextSize on them.
-        val subDateSp = (8.5f * effectiveScale).coerceIn(7.0f, 10.5f)
         views.setTextViewText(R.id.hud_date_gregorian, desiredNative.gregorianDateText)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             views.setTextViewTextSize(
@@ -459,8 +601,19 @@ internal object PanelPillNativeTelemetry {
         }
 
         views.setViewVisibility(R.id.hud_date_pin_icon, if (desiredNative.hasLocation) View.VISIBLE else View.GONE)
-        views.setTextViewText(R.id.hud_date_location, desiredNative.locationName)
-        views.setTextViewTextSize(R.id.hud_date_location, TypedValue.COMPLEX_UNIT_SP, subDateSp)
+        views.setTextViewText(R.id.hud_date_location, desiredNative.displayLocationText)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            val legacyLocSp = resolveLegacyLocationTextSizeSp(
+                context = context,
+                displayLocationText = desiredNative.displayLocationText,
+                showLunar = desiredNative.showLunar,
+                lunarText = desiredNative.lunarText,
+                widgetWidthDp = safeWidthDp,
+                spacingScale = spacing,
+                subDateSp = subDateSp
+            )
+            views.setTextViewTextSize(R.id.hud_date_location, TypedValue.COMPLEX_UNIT_SP, legacyLocSp)
+        }
 
         views.setTextViewText(R.id.hud_refresh_title, desiredNative.refreshTitle)
         views.setTextViewText(R.id.hud_refresh_sub, desiredNative.refreshSub)
@@ -584,6 +737,11 @@ internal object PanelPillNativeTelemetry {
         if (appWidgetId != null) {
             lastSentByWidget[appWidgetId] = desired
             lastNativeSentByWidget[appWidgetId] = desiredNative
+            lastLayoutMetricsByWidget[appWidgetId] = LastLayoutMetrics(
+                widgetWidthDp = safeWidthDp,
+                spacingScale = spacing,
+                subDateSp = subDateSp
+            )
         }
     }
 
@@ -684,10 +842,36 @@ internal object PanelPillNativeTelemetry {
         packageName: String,
         layoutResId: Int,
         appWidgetId: Int,
-        state: HudTelemetryState
+        state: HudTelemetryState,
+        context: Context? = null
     ): PartialDiffResult {
         val prev = lastNativeSentByWidget[appWidgetId] ?: return PartialDiffResult(null, 0)
-        val curr = computeDesiredNativeState(state)
+        val rawCurr = computeDesiredNativeState(state)
+        val resolvedDisplayLocation = if (!rawCurr.hasLocation) {
+            ""
+        } else {
+            val metrics = lastLayoutMetricsByWidget[appWidgetId]
+            if (context != null && metrics != null) {
+                resolveDisplayLocationText(
+                    context = context,
+                    locationName = rawCurr.locationName,
+                    showLunar = rawCurr.showLunar,
+                    lunarText = rawCurr.lunarText,
+                    widgetWidthDp = metrics.widgetWidthDp,
+                    spacingScale = metrics.spacingScale,
+                    subDateSp = metrics.subDateSp
+                )
+            } else if (
+                prev.locationName == rawCurr.locationName &&
+                prev.showLunar == rawCurr.showLunar &&
+                prev.lunarText == rawCurr.lunarText
+            ) {
+                prev.displayLocationText
+            } else {
+                rawCurr.locationName
+            }
+        }
+        val curr = rawCurr.copy(displayLocationText = resolvedDisplayLocation)
         if (prev == curr) {
             return PartialDiffResult(views = null, changedFieldCount = 0)
         }
@@ -734,8 +918,8 @@ internal object PanelPillNativeTelemetry {
             changedIds.add(R.id.hud_date_pin_icon)
             changedFields++
         }
-        if (prev.locationName != curr.locationName) {
-            views.setTextViewText(R.id.hud_date_location, curr.locationName)
+        if (prev.displayLocationText != curr.displayLocationText) {
+            views.setTextViewText(R.id.hud_date_location, curr.displayLocationText)
             changedIds.add(R.id.hud_date_location)
             changedFields++
         }

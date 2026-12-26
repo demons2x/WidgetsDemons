@@ -1122,7 +1122,8 @@ internal class ComboHudWidgetHost(
                             packageName = appContext.packageName,
                             layoutResId = resolvedLayoutRes,
                             appWidgetId = appWidgetId,
-                            state = settledState
+                            state = settledState,
+                            context = appContext
                         )
                     }
                     if (diff.views != null) {

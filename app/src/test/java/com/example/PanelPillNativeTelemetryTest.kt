@@ -922,6 +922,179 @@ class PanelPillNativeTelemetryTest {
         renderedCards.forEach { it.second.recycle() }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+    fun lunarLineLocationShrinksAndFallsBackBeforeDashAcrossSizesAndLayouts() {
+        val density = context.resources.displayMetrics.density
+        val state = baseState(gregorianDateText = "Thứ Năm, 24 tháng 12").copy(
+            lunarDateText = "Âm lịch 16 tháng 11",
+            locationName = "Tân An - Cần Thơ"
+        )
+        val layouts = listOf(false to "normal", true to "hg")
+
+        for ((honorGlass, layoutLabel) in layouts) {
+            HonorGlassMode.deviceOverrideForTests = honorGlass
+            HonorGlassMode.setEnabled(context, honorGlass)
+
+            // 1. Wide size (432x148dp): full name fits cleanly with no ellipsis
+            val wideRv = PanelPillHudWidgetProvider.host.buildRemoteViews(
+                context = context,
+                state = state,
+                widgetWidthDp = 432f,
+                widgetHeightDp = 148f
+            )
+            val wideRoot = wideRv.apply(context, FrameLayout(context))
+            val wideW = (432f * density).roundToInt()
+            val wideH = (148f * density).roundToInt()
+            wideRoot.measure(
+                View.MeasureSpec.makeMeasureSpec(wideW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(wideH, View.MeasureSpec.EXACTLY)
+            )
+            wideRoot.layout(0, 0, wideW, wideH)
+            val wideLoc = wideRoot.findViewById<TextView>(R.id.hud_date_location)
+            assertEquals("[$layoutLabel wide] must show full location", "Tân An - Cần Thơ", wideLoc.text.toString())
+            assertEquals(
+                "[$layoutLabel wide] must enable uniform autosize",
+                TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM,
+                wideLoc.autoSizeTextType
+            )
+            val dm = context.resources.displayMetrics
+            val minExpectedPx = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP,
+                PanelPillNativeTelemetry.LOCATION_MIN_TEXT_SP,
+                dm
+            )
+            val maxExpectedPx = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP,
+                PanelPillNativeTelemetry.LOCATION_MAX_TEXT_SP,
+                dm
+            )
+            assertTrue("[$layoutLabel wide] min autoSize must be 6sp", kotlin.math.abs(wideLoc.autoSizeMinTextSize - minExpectedPx) <= 1.5f)
+            assertTrue("[$layoutLabel wide] max autoSize must be 8.5sp", kotlin.math.abs(wideLoc.autoSizeMaxTextSize - maxExpectedPx) <= 1.5f)
+            assertNotNull(wideLoc.layout)
+            assertEquals(
+                "[$layoutLabel wide] must not ellipsize (w=${wideLoc.width}px, textSize=${wideLoc.textSize}px)",
+                0,
+                wideLoc.layout.getEllipsisCount(0)
+            )
+            assertTrue(
+                "[$layoutLabel wide] textSize must stay within 6..8.5sp (was ${wideLoc.textSize}px)",
+                wideLoc.textSize in (minExpectedPx - 1f)..(maxExpectedPx + 1f)
+            )
+            assertContained("$layoutLabel wide", wideLoc, wideRoot.findViewById(R.id.hud_open_app_strip))
+
+            // 2. Standard size (360x148dp): never ellipsizes; shows full name shrunk or prefix before " - "
+            val stdRv = PanelPillHudWidgetProvider.host.buildRemoteViews(
+                context = context,
+                state = state,
+                widgetWidthDp = 360f,
+                widgetHeightDp = 148f
+            )
+            val stdRoot = stdRv.apply(context, FrameLayout(context))
+            val stdW = (360f * density).roundToInt()
+            val stdH = (148f * density).roundToInt()
+            stdRoot.measure(
+                View.MeasureSpec.makeMeasureSpec(stdW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(stdH, View.MeasureSpec.EXACTLY)
+            )
+            stdRoot.layout(0, 0, stdW, stdH)
+            val stdLoc = stdRoot.findViewById<TextView>(R.id.hud_date_location)
+            val stdText = stdLoc.text.toString()
+            assertTrue(
+                "[$layoutLabel standard] must be full name or part before ' - ', was '$stdText'",
+                stdText == "Tân An - Cần Thơ" || stdText == "Tân An"
+            )
+            assertNotNull(stdLoc.layout)
+            assertEquals(
+                "[$layoutLabel standard] must not ellipsize '$stdText' (w=${stdLoc.width}px, textSize=${stdLoc.textSize}px)",
+                0,
+                stdLoc.layout.getEllipsisCount(0)
+            )
+            assertTrue(
+                "[$layoutLabel standard] textSize must be >= 6sp",
+                stdLoc.textSize >= minExpectedPx - 1f
+            )
+            assertContained("$layoutLabel standard", stdLoc, stdRoot.findViewById(R.id.hud_open_app_strip))
+
+            // 3. Narrow size (288x148dp, -20% width): falls back to "Tân An" with zero ellipsis
+            val narrow288Rv = PanelPillHudWidgetProvider.host.buildRemoteViews(
+                context = context,
+                state = state,
+                widgetWidthDp = 288f,
+                widgetHeightDp = 148f
+            )
+            val narrow288Root = narrow288Rv.apply(context, FrameLayout(context))
+            val narrow288W = (288f * density).roundToInt()
+            narrow288Root.measure(
+                View.MeasureSpec.makeMeasureSpec(narrow288W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(stdH, View.MeasureSpec.EXACTLY)
+            )
+            narrow288Root.layout(0, 0, narrow288W, stdH)
+            val narrow288Loc = narrow288Root.findViewById<TextView>(R.id.hud_date_location)
+            assertEquals(
+                "[$layoutLabel 288dp] must fall back to part before ' - '",
+                "Tân An",
+                narrow288Loc.text.toString()
+            )
+            assertNotNull(narrow288Loc.layout)
+            assertEquals(
+                "[$layoutLabel 288dp] must not ellipsize (w=${narrow288Loc.width}px, textSize=${narrow288Loc.textSize}px)",
+                0,
+                narrow288Loc.layout.getEllipsisCount(0)
+            )
+            assertContained("$layoutLabel 288dp", narrow288Loc, narrow288Root.findViewById(R.id.hud_open_app_strip))
+
+            // 4. Extreme narrow size (240x148dp): falls back to part before " - "
+            val narrow240Rv = PanelPillHudWidgetProvider.host.buildRemoteViews(
+                context = context,
+                state = state,
+                widgetWidthDp = 240f,
+                widgetHeightDp = 148f
+            )
+            val narrow240Root = narrow240Rv.apply(context, FrameLayout(context))
+            val narrow240W = (240f * density).roundToInt()
+            narrow240Root.measure(
+                View.MeasureSpec.makeMeasureSpec(narrow240W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(stdH, View.MeasureSpec.EXACTLY)
+            )
+            narrow240Root.layout(0, 0, narrow240W, stdH)
+            val narrow240Loc = narrow240Root.findViewById<TextView>(R.id.hud_date_location)
+            assertEquals(
+                "[$layoutLabel 240dp] must fall back to part before ' - '",
+                "Tân An",
+                narrow240Loc.text.toString()
+            )
+            assertContained("$layoutLabel 240dp", narrow240Loc, narrow240Root.findViewById(R.id.hud_open_app_strip))
+
+            // 5. Partial diff updates hud_date_location when lunar text grows and pushes location over threshold
+            val widgetId = if (honorGlass) 902 else 901
+            val layoutRes = if (honorGlass) R.layout.widget_panel_pill_hud_hg else R.layout.widget_panel_pill_hud
+            val shortLunarState = state.copy(lunarDateText = "1/1")
+            val fullPartialRv = RemoteViews(context.packageName, layoutRes)
+            PanelPillNativeTelemetry.applyFull(context, fullPartialRv, shortLunarState, 320f, 148f, appWidgetId = widgetId)
+            assertEquals(
+                "Tân An - Cần Thơ",
+                PanelPillNativeTelemetry.getLastNativeSentForTests(widgetId)?.displayLocationText
+            )
+
+            val longLunarState = state.copy(lunarDateText = "Âm lịch 16 tháng 11 nhuận")
+            val diff = PanelPillNativeTelemetry.buildNativePartialDiff(
+                packageName = context.packageName,
+                layoutResId = layoutRes,
+                appWidgetId = widgetId,
+                state = longLunarState,
+                context = context
+            )
+            assertNotNull(diff.views)
+            assertTrue(diff.changedViewIdsForTests.contains(R.id.hud_date_location))
+            val hostView = inflate(layoutRes)
+            fullPartialRv.reapply(context, hostView)
+            diff.views!!.reapply(context, hostView)
+            assertEquals("Tân An", hostView.findViewById<TextView>(R.id.hud_date_location).text.toString())
+        }
+    }
+
     private fun rectInAncestor(view: View, ancestor: View): Rect {
         val r = Rect(0, 0, view.width, view.height)
         var cur: View? = view
