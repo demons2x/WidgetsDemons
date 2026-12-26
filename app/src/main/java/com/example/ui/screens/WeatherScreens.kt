@@ -321,22 +321,12 @@ fun WeatherDetailsScreen(
         }
 
         item(key = "metric_row_3") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WeatherDetailTile(
-                    icon = Icons.Default.WbSunny,
-                    label = "Chỉ số UV",
-                    value = hudState.uvIndex?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
-                    subValue = if (hudState.uvIndex != null) HudTelemetryMetrics.formatUvCategory(hudState.uvIndex) else "--",
-                    accent = tokens.accentAmber,
-                    modifier = Modifier.weight(1f)
-                )
-                SunTimesTile(
-                    sunriseLabel = hudState.sunriseLabel,
-                    sunsetLabel = hudState.sunsetLabel,
-                    accent = tokens.accentAmber,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SunTimesTile(
+                sunriseLabel = hudState.sunriseLabel,
+                sunsetLabel = hudState.sunsetLabel,
+                accent = tokens.accentAmber,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         if (next12Hours.isNotEmpty()) {
@@ -624,11 +614,7 @@ private fun DailyForecastCard(
                 color = tokens.glassTextSecondary
             )
             Text(
-                if (point.uvIndexMax > 0f) {
-                    "UV ${String.format(Locale.US, "%.1f", point.uvIndexMax)} • Gió $windSpeedFormatted"
-                } else {
-                    "UV -- • Gió $windSpeedFormatted"
-                },
+                "Gió $windSpeedFormatted",
                 style = MaterialTheme.typography.bodySmall,
                 color = tokens.glassTextSecondary
             )

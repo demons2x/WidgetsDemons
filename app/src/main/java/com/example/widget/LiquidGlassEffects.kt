@@ -308,7 +308,6 @@ object LiquidGlassEffects {
 
         val windText = formatCompactWindSpeed(state.windSpeedKmh, state.windSpeedUnit)
         val humidityText = state.humidityPercent?.let { "$it%" } ?: "--%"
-        val uvText = state.uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
         val dotChar = "•"
 
         val shadowColor = Color.argb(115, 0, 0, 0)
@@ -335,7 +334,6 @@ object LiquidGlassEffects {
             val dotW: Float,
             val windW: Float,
             val humW: Float,
-            val uvW: Float,
             val totalW: Float
         )
 
@@ -351,12 +349,9 @@ object LiquidGlassEffects {
             val dotGap = ts * 0.36f
             val windW = metricTextPaint.measureText(windText)
             val humW = metricTextPaint.measureText(humidityText)
-            val uvW = metricTextPaint.measureText(uvText)
             val totalW = windIconW + iconTextGap + windW +
                 dotGap + dotW + dotGap +
-                dropIconW + iconTextGap + humW +
-                dotGap + dotW + dotGap +
-                uvW
+                dropIconW + iconTextGap + humW
             return RowMetrics(
                 ts = ts,
                 windIconW = windIconW,
@@ -368,7 +363,6 @@ object LiquidGlassEffects {
                 dotW = dotW,
                 windW = windW,
                 humW = humW,
-                uvW = uvW,
                 totalW = totalW
             )
         }
@@ -420,14 +414,6 @@ object LiquidGlassEffects {
         cursorX += rm.dropIconW + rm.iconTextGap
         configureTextPaint(rm.ts, textColor)
         canvas.drawText(humidityText, cursorX, baseline, metricTextPaint)
-        cursorX += rm.humW + rm.dotGap
-
-        configureTextPaint(rm.ts * 0.92f, dotColor)
-        canvas.drawText(dotChar, cursorX, baseline, metricTextPaint)
-        cursorX += rm.dotW + rm.dotGap
-
-        configureTextPaint(rm.ts, textColor)
-        canvas.drawText(uvText, cursorX, baseline, metricTextPaint)
 
         metricTextPaint.clearShadowLayer()
     }

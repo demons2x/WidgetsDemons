@@ -2,10 +2,12 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -39,7 +41,10 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
-private val Context.hudDataStore: DataStore<Preferences> by preferencesDataStore(name = "hud_widget_prefs")
+private val Context.hudDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "hud_widget_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 data class HudStoredSettings(
     val cityName: String = "Cần Thơ",
@@ -65,7 +70,7 @@ data class HudStoredSettings(
     val weatherValidAtMillis: Long = 0L,
     val weatherUpdatedAtMillis: Long = 0L,
     val autoRefreshIntervalMinutes: Int = 60,
-    val ramHistory: List<Float> = listOf(38f, 44f, 41f, 56f, 48f, 62f, 46f, 54f, 49f, 58f, 51f, 52f),
+    val ramHistory: List<Float> = emptyList(),
     val customization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
     val githubUpdateRepo: String = ""
 )
@@ -202,8 +207,8 @@ class HudPreferencesRepository(
         val history = historyStr
             ?.split(",")
             ?.mapNotNull { it.toFloatOrNull() }
-            ?.takeIf { it.size >= 4 }
-            ?: listOf(38f, 44f, 41f, 56f, 48f, 62f, 46f, 54f, 49f, 58f, 51f, 52f)
+            ?.takeIf { it.isNotEmpty() }
+            ?: emptyList()
 
         val currentCity = CityOption(
             name = prefs[Keys.CITY_NAME] ?: "Cần Thơ",

@@ -104,12 +104,14 @@ object PreRenderedAssetEngine {
             )
         }
 
-        if (targetFile.exists()) {
-            runCatching { targetFile.delete() }
-        }
         if (!tmpFile.renameTo(targetFile)) {
-            tmpFile.copyTo(targetFile, overwrite = true)
-            tmpFile.delete()
+            if (targetFile.exists()) {
+                runCatching { targetFile.delete() }
+            }
+            if (!tmpFile.renameTo(targetFile)) {
+                tmpFile.copyTo(targetFile, overwrite = true)
+                tmpFile.delete()
+            }
         }
 
         val bytes = targetFile.length()

@@ -1015,7 +1015,7 @@ internal class ComboHudWidgetHost(
                 repo.buildClockOnlyState(System.currentTimeMillis())
             }
             allowNetworkWeatherFetch || forceWeatherRefresh -> {
-                withTimeoutOrNull(10_500L) {
+                withTimeoutOrNull(12_000L) {
                     repo.buildCurrentHudState(
                         forceWeatherRefresh = forceWeatherRefresh,
                         allowNetworkWeatherFetch = allowNetworkWeatherFetch

@@ -148,7 +148,6 @@ internal object PanelPillNativeTelemetry {
         val spacingKey = (cfg.spacingScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()
         val opacityKey = (state.panelOpacity * 100f).roundToInt()
         val windKey = state.windSpeedKmh?.roundToInt()
-        val uvKey = state.uvIndex?.roundToInt()
         return buildString(192) {
             append("ws=").append(cfg.showWeatherSection)
             append("|wx=").append(state.weatherCode)
@@ -162,7 +161,6 @@ internal object PanelPillNativeTelemetry {
             append("|cond=").append(state.weatherConditionLabel)
             append("|hum=").append(state.humidityPercent)
             append("|w=").append(windKey).append(',').append(state.windSpeedUnit.name)
-            append("|uv=").append(uvKey)
             append("|th=").append(state.themeMode.name)
             append("|op=").append(opacityKey)
             append("|ac=").append(cfg.accentColorArgb)
@@ -574,9 +572,9 @@ internal object PanelPillNativeTelemetry {
             tilePadY = tilePadY,
             barHeightDp = barHeightDp,
             iconSizeDp = iconSizeDp,
-            valTextSp = valTextSp,
-            titleTextSp = titleTextSp,
-            specTextSp = specTextSp,
+            valTextSp = clampedValSp,
+            titleTextSp = clampedTitleSp,
+            specTextSp = clampedSpecSp,
             dynamicTint = false,
             batteryIcon = false
         )

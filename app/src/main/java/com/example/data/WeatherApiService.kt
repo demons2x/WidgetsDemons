@@ -237,7 +237,7 @@ object WeatherServiceClient {
     private val okHttpClient: OkHttpClient by lazy {
         val builder = OkHttpClient.Builder()
             .addInterceptor(userAgentInterceptor)
-            .connectTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
         cacheDirRef?.let { dir ->
             runCatching { builder.cache(Cache(dir, 2L * 1024L * 1024L)) }
@@ -448,7 +448,7 @@ object WeatherServiceClient {
                     tempC = stepTemp,
                     apparentTempC = computeApparentTempC(stepTemp, stepHum, stepWindMs),
                     humidityPercent = stepHum,
-                    precipitationProbPercent = if (stepPrecip > 0.2f) 65 else if (stepPrecip > 0f) 35 else 10,
+                    precipitationProbPercent = 0,
                     precipitationMm = stepPrecip,
                     weatherCode = stepWmo,
                     windSpeedKmh = stepWindMs * 3.6f,
@@ -541,7 +541,7 @@ object WeatherServiceClient {
                 sunriseLabel = "--:--",
                 sunsetLabel = "--:--",
                 uvIndexMax = 0f,
-                precipitationProbMax = if (acc.precipSum > 1f) 70 else if (acc.precipSum > 0.1f) 40 else 10,
+                precipitationProbMax = 0,
                 precipitationSumMm = acc.precipSum,
                 windSpeedMaxKmh = acc.maxWindKmh
             )

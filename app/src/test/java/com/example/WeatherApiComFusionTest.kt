@@ -390,7 +390,7 @@ class WeatherApiComFusionTest {
         )
         assertEquals(6.5f, fromOm.bundle.uvIndex!!, 0.001f)
         assertEquals(WeatherDataSource.OPEN_METEO_FALLBACK, fromOm.uvSource)
-        assertTrue(fromOm.bundle.sourceSummary.orEmpty().contains("UV: Open-Meteo"))
+        assertFalse(fromOm.bundle.sourceSummary.orEmpty().contains("UV"))
 
         val allMissing = WeatherFusionEngine.reconcileSnapshotsWithReport(
             primaryMet = sampleSnap(temp = 30, source = WeatherDataSource.MET_NORWAY_PRIMARY, uvIndex = null),

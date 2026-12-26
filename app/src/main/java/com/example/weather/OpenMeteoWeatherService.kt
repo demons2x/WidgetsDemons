@@ -138,7 +138,7 @@ object OpenMeteoWeatherClient {
 
     private val okHttpClient: OkHttpClient by lazy {
         val builder = OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
         cacheDirRef?.let { dir ->
             runCatching { builder.cache(Cache(dir, 4L * 1024L * 1024L)) }

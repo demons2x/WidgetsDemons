@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 object WidgetUpdateScheduler {
 
     private const val DEFAULT_DEBOUNCE_MS = 250L
-    private const val NETWORK_FETCH_TIMEOUT_MS = 10_500L
+    private const val NETWORK_FETCH_TIMEOUT_MS = 12_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val stateLock = Any()

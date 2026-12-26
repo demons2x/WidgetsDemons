@@ -83,9 +83,9 @@ data class WeatherReconciliationReport(
  */
 object WeatherFusionEngine {
 
-    private const val MET_NORWAY_TIMEOUT_MS = 3_000L
-    private const val WEATHER_API_TIMEOUT_MS = 3_500L
-    private const val OPEN_METEO_TIMEOUT_MS = 3_000L
+    private const val MET_NORWAY_TIMEOUT_MS = 7_500L
+    private const val WEATHER_API_TIMEOUT_MS = 8_000L
+    private const val OPEN_METEO_TIMEOUT_MS = 7_500L
 
     internal const val MET_NORWAY_CACHE_TTL_MS = 60L * 60_000L
     internal const val WEATHER_API_CACHE_TTL_MS = 30L * 60_000L
@@ -307,7 +307,15 @@ object WeatherFusionEngine {
                                 longitude = longitude,
                                 forceRefresh = forceRefresh
                             )
-                            WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.VALID, context = appContext)
+                            val check = WeatherQualityValidator.validateBundle(
+                                bundle = fetched.bundle,
+                                requestedLatitude = latitude,
+                                requestedLongitude = longitude,
+                                nowMillis = System.currentTimeMillis()
+                            )
+                            if (check is WeatherValidationResult.Valid) {
+                                WeatherApiKeyStore.updateStatus(WeatherApiKeyStatus.VALID, context = appContext)
+                            }
                             WeatherProviderSnapshot(
                                 source = WeatherDataSource.WEATHER_API_PRIMARY,
                                 providerName = "WeatherAPI.com",
@@ -751,14 +759,10 @@ object WeatherFusionEngine {
 
         val activeSources = ordered.map { it.source }
         val crossCheckNames = ordered.drop(1).map { it.providerName }
-        val uvProviderLabel = ordered.firstOrNull { it.source == uvSource }?.providerName
-        val summaryParts = ArrayList<String>(3)
+        val summaryParts = ArrayList<String>(2)
         summaryParts.add(anchor.providerName)
         if (crossCheckNames.isNotEmpty()) {
             summaryParts.add("Đối chiếu ${crossCheckNames.joinToString(", ")}")
-        }
-        if (uvProviderLabel != null && uvSource != resolvedSource) {
-            summaryParts.add("UV: $uvProviderLabel")
         }
         val sourceSummary = summaryParts.joinToString(" • ")
 

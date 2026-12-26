@@ -180,6 +180,8 @@ object AppUpdateChecker {
                 403 -> AppUpdateCheckResult.Error("GitHub API tạm giới hạn lượt truy cập, vui lòng thử lại sau.")
                 else -> AppUpdateCheckResult.Error("Không kiểm tra được từ GitHub (HTTP ${http.code()}).")
             }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (e: Throwable) {
             return AppUpdateCheckResult.Error("Không thể kết nối GitHub: ${e.localizedMessage ?: "lỗi mạng"}")
         }
@@ -492,10 +494,9 @@ object AppUpdateChecker {
                 val body = response.body ?: error("Không nhận được dữ liệu APK.")
                 val totalBytes = body.contentLength()
                 val updateDir = File(context.cacheDir, "apk_updates").apply { mkdirs() }
+                clearStaleUpdateCache(context)
                 val partFile = File(updateDir, "hud-update.apk.part")
                 val targetFile = File(updateDir, "hud-update.apk")
-                if (partFile.exists()) partFile.delete()
-                if (targetFile.exists()) targetFile.delete()
 
                 var bytesCopied = 0L
                 var lastReported = -1
@@ -593,6 +594,20 @@ object AppUpdateChecker {
         return runCatching {
             context.startActivity(intent)
             true
+        }.getOrDefault(false)
+    }
+
+    fun clearStaleUpdateCache(context: Context): Boolean {
+        return runCatching {
+            val updateDir = File(context.cacheDir, "apk_updates")
+            if (!updateDir.exists()) return@runCatching false
+            var deleted = false
+            updateDir.listFiles()?.forEach { file ->
+                if (file.isFile && (file.name == "hud-update.apk" || file.name == "hud-update.apk.part")) {
+                    if (file.delete()) deleted = true
+                }
+            }
+            deleted
         }.getOrDefault(false)
     }
 }

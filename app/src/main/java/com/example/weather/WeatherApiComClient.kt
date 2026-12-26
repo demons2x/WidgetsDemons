@@ -216,8 +216,8 @@ object WeatherApiComClient {
 
     private val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(4, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
             .build()
     }
 
@@ -277,6 +277,8 @@ object WeatherApiComClient {
             } else {
                 WeatherApiKeyTestResult.NetworkError(safe.ifBlank { "Lỗi máy chủ" })
             }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (err: Throwable) {
             val safe = WeatherApiKeyStore.sanitizeMessage(err.message, trimmed)
                 .ifBlank { err.javaClass.simpleName }
@@ -310,6 +312,8 @@ object WeatherApiComClient {
                 httpCode = httpErr.code(),
                 message = "WeatherAPI.com HTTP ${httpErr.code()}"
             )
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (err: Throwable) {
             val safe = WeatherApiKeyStore.sanitizeMessage(err.message, trimmedKey)
                 .ifBlank { err.javaClass.simpleName }
