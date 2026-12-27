@@ -79,6 +79,7 @@ import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassProgressBar
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
+import com.example.ui.theme.HudCornerRadius
 import com.example.ui.theme.LocalHudGlassTokens
 import com.example.weather.WeatherApiKeyStatus
 import java.util.Locale
@@ -146,7 +147,7 @@ fun LocationManagementScreen(
             onBack = onBack
         )
 
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen, strongTint = true) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentGreen, strongTint = true) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -202,7 +203,7 @@ fun LocationManagementScreen(
         }
 
         // Search box
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Text(
                 "Tìm kiếm thành phố",
                 style = MaterialTheme.typography.titleMedium,
@@ -231,7 +232,7 @@ fun LocationManagementScreen(
                         )
                     }
                 },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(HudCornerRadius),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.85f),
                     unfocusedContainerColor = if (tokens.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.65f),
@@ -291,7 +292,7 @@ fun LocationManagementScreen(
         }
 
         // Saved Locations List
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentPurple) {
             Text(
                 "Danh sách địa điểm đã lưu (${hudState.savedLocations.size})",
                 style = MaterialTheme.typography.titleMedium,
@@ -407,7 +408,7 @@ fun SettingsScreen(
         )
 
         // Theme Mode
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Palette, contentDescription = null, tint = tokens.accentCyan)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -438,7 +439,7 @@ fun SettingsScreen(
         }
 
         // Units & Clock
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentGreen) {
             Text(
                 "Đơn vị đo & Định dạng đồng hồ",
                 style = MaterialTheme.typography.titleMedium,
@@ -487,7 +488,7 @@ fun SettingsScreen(
         }
 
         // Background Sync
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentPurple) {
             Text(
                 "Đồng bộ chạy nền (WorkManager)",
                 style = MaterialTheme.typography.titleMedium,
@@ -545,7 +546,7 @@ fun SettingsScreen(
             WeatherApiKeyStatus.CONFIGURED_UNTESTED -> tokens.accentCyan
             WeatherApiKeyStatus.NOT_CONFIGURED -> tokens.glassTextSecondary
         }
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentBlue) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentBlue) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Key, contentDescription = null, tint = tokens.accentBlue)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -599,7 +600,7 @@ fun SettingsScreen(
                     focusedLabelColor = tokens.accentCyan,
                     unfocusedLabelColor = tokens.glassTextSecondary
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(HudCornerRadius),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("weather_api_key_input")
@@ -662,7 +663,7 @@ fun SettingsScreen(
         }
 
         // Honor Launcher Glass Mode (experimental)
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -714,7 +715,7 @@ fun SettingsScreen(
         var settingsPreviewCornerDp by remember(savedCornerDp) {
             mutableIntStateOf(savedCornerDp)
         }
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             WidgetCornerRadiusControl(
                 cornerRadiusDp = settingsPreviewCornerDp,
                 onCornerRadiusPreview = { dp -> settingsPreviewCornerDp = dp },
@@ -731,7 +732,7 @@ fun SettingsScreen(
         }
 
         // App Update via GitHub Releases
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = tokens.accentCyan)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -942,7 +943,7 @@ fun AboutScreen(
             onBack = onBack
         )
 
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Text(
                 "Phiên bản 2.0 • Build Production",
                 style = MaterialTheme.typography.titleMedium,
@@ -957,7 +958,7 @@ fun AboutScreen(
             )
         }
 
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentGreen) {
             Text(
                 "Nguồn dữ liệu & API sử dụng",
                 style = MaterialTheme.typography.titleMedium,
@@ -971,7 +972,7 @@ fun AboutScreen(
             Text("4. BigDataCloud Reverse Geocoding & OSM Nominatim — Chuyển tọa độ sang địa danh tiếng Việt & tìm kiếm thủ công", style = MaterialTheme.typography.bodySmall, color = tokens.glassTextSecondary)
         }
 
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentPurple) {
             Text(
                 "Minh bạch quyền Android",
                 style = MaterialTheme.typography.titleMedium,

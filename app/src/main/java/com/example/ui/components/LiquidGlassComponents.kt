@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.WeatherEffectType
+import com.example.ui.theme.HudCornerRadius
 import com.example.ui.theme.LocalHudGlassTokens
 
 /**
@@ -146,9 +147,9 @@ fun LiquidGlassBackdrop(
 @Composable
 fun LiquidGlassSurfaceCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = HudCornerRadius,
     accentColor: Color? = null,
-    contentPadding: Dp = 16.dp,
+    contentPadding: Dp = 10.dp,
     contentPaddingValues: PaddingValues? = null,
     strongTint: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -293,12 +294,13 @@ fun GlassPrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = HudCornerRadius,
     startColor: Color? = null,
     endColor: Color? = null,
     contentColor: Color? = null,
     borderColor: Color? = null,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+    minHeight: Dp = 28.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
@@ -312,7 +314,7 @@ fun GlassPrimaryButton(
     val cTop = startColor ?: tokens.primaryButtonTop
     val cBot = endColor ?: tokens.primaryButtonBottom
     val fg = contentColor ?: tokens.primaryButtonContent
-    val rim = borderColor ?: Color.White.copy(alpha = if (tokens.isDark) 0.78f else 0.35f)
+    val rim = borderColor ?: Color.White.copy(alpha = if (tokens.isDark) 0.45f else 0.35f)
     val shape = RoundedCornerShape(cornerRadius)
 
     Row(
@@ -322,7 +324,7 @@ fun GlassPrimaryButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.55f
             }
-            .heightIn(min = 48.dp)
+            .heightIn(min = minHeight)
             .clip(shape)
             .drawWithCache {
                 val cr = cornerRadius.toPx()
@@ -376,11 +378,12 @@ fun GlassSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = HudCornerRadius,
     accentColor: Color? = null,
     active: Boolean = false,
     showActiveUnderline: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    minHeight: Dp = 28.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
@@ -402,7 +405,7 @@ fun GlassSecondaryButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.50f
             }
-            .heightIn(min = 48.dp)
+            .heightIn(min = minHeight)
             .clip(shape)
             .drawWithCache {
                 val cr = cornerRadius.toPx()
@@ -492,7 +495,7 @@ fun GlassSecondaryButton(
 }
 
 /**
- * Circular glass icon button (42dp visual circle inside a 48dp minimum touch target).
+ * Compact square glass icon button (30dp default, 8dp corner radius token).
  */
 @Composable
 fun GlassCircleIconButton(
@@ -500,33 +503,45 @@ fun GlassCircleIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     accentTint: Color? = null,
+    visualSize: Dp = 30.dp,
+    cornerRadius: Dp = HudCornerRadius,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
     val effectiveAccent = accentTint ?: Color.White
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(44.dp)
-            .clip(CircleShape)
+            .size(visualSize)
+            .clip(shape)
             .drawWithCache {
+                val cr = cornerRadius.toPx()
                 val strokePx = 1.dp.toPx()
+                val inset = strokePx * 0.5f
+                val borderSize = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f))
+                val innerCr = CornerRadius((cr - inset).coerceAtLeast(0f), (cr - inset).coerceAtLeast(0f))
                 val fill = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (tokens.isDark) 0.14f else 0.90f),
+                        Color.White.copy(alpha = if (tokens.isDark) 0.12f else 0.90f),
                         if (tokens.isDark) Color(0x88101E30) else Color(0xCCE2ECF6)
                     )
                 )
                 val rim = Brush.linearGradient(
                     colors = listOf(
-                        effectiveAccent.copy(alpha = if (tokens.isDark) 0.44f else 0.55f),
-                        Color.White.copy(alpha = if (tokens.isDark) 0.10f else 0.25f),
-                        effectiveAccent.copy(alpha = if (tokens.isDark) 0.28f else 0.35f)
+                        effectiveAccent.copy(alpha = if (tokens.isDark) 0.36f else 0.45f),
+                        Color.White.copy(alpha = if (tokens.isDark) 0.08f else 0.25f),
+                        effectiveAccent.copy(alpha = if (tokens.isDark) 0.20f else 0.30f)
                     )
                 )
                 onDrawBehind {
-                    drawCircle(brush = fill)
-                    drawCircle(brush = rim, radius = (size.minDimension - strokePx) * 0.5f, style = Stroke(width = strokePx))
+                    drawRoundRect(brush = fill, cornerRadius = CornerRadius(cr, cr))
+                    drawRoundRect(
+                        brush = rim,
+                        topLeft = Offset(inset, inset),
+                        size = borderSize,
+                        cornerRadius = innerCr,
+                        style = Stroke(width = strokePx)
+                    )
                 }
             }
             .clickable(
@@ -542,33 +557,33 @@ fun GlassCircleIconButton(
 }
 
 /**
- * Sleek glass pill chip supporting neutral, accent-outlined (e.g. "Tự động" green),
- * and solid indigo gradient active state (e.g. "60 phút", "Đen (Dark Mode)").
+ * Sleek glass chip supporting neutral, accent-outlined,
+ * and solid gradient active state. Default 8dp corner radius, compact 26dp height.
  */
 @Composable
 fun GlassPillChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 14.dp,
+    cornerRadius: Dp = HudCornerRadius,
     selectedAccent: Color? = null,
     useSolidSelectedFill: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    minHeight: Dp = 26.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
     content: @Composable RowScope.() -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
     val accent = selectedAccent ?: tokens.accentCyan
     val fg = when {
         selected && useSolidSelectedFill -> Color.White
-        selected -> if (tokens.isDark) accent else accent
+        selected -> accent
         else -> tokens.glassTextPrimary.copy(alpha = if (tokens.isDark) 0.88f else 0.85f)
     }
     val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = 42.dp)
+            .heightIn(min = minHeight)
             .clip(shape)
             .drawWithCache {
                 val cr = cornerRadius.toPx()
@@ -700,8 +715,8 @@ fun GlassProgressBar(
 fun GlassTintedIconBadge(
     accent: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    cornerRadius: Dp = 12.dp,
+    size: Dp = 32.dp,
+    cornerRadius: Dp = HudCornerRadius,
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current

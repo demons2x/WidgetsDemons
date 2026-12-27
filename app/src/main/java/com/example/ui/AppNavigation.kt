@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.model.AppThemeMode
 import com.example.ui.components.GlassCircleIconButton
+import com.example.ui.components.GlassTintedIconBadge
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.DailyForecastScreen
@@ -93,6 +95,8 @@ import com.example.ui.screens.SystemMonitorScreen
 import com.example.ui.screens.WeatherDetailsScreen
 import com.example.ui.screens.WidgetCustomizeScreen
 import com.example.ui.screens.WidgetGalleryScreen
+import com.example.ui.theme.HudCornerRadius
+import com.example.ui.theme.HudShape
 import com.example.ui.theme.LocalHudGlassTokens
 
 object HudRoutes {
@@ -299,6 +303,7 @@ fun HudAppShell(
                                     onThemeModeChange = viewModel::setThemeMode,
                                     onSyncWidget = viewModel::syncWidgetNow,
                                     onPinWidget = viewModel::requestPinWidget,
+                                    onSelectWidgetPreset = viewModel::selectWidgetPreset,
                                     onNavigateWeatherDetails = { navigateTopTab(HudRoutes.WEATHER_DETAILS) },
                                     onNavigateHourly = { navController.navigate(HudRoutes.HOURLY_FORECAST) },
                                     onNavigateDaily = { navController.navigate(HudRoutes.DAILY_FORECAST) },
@@ -429,7 +434,7 @@ fun HudAppShell(
 }
 
 @Composable
-private fun DemonsCustomHeaderBar(
+internal fun DemonsCustomHeaderBar(
     isDark: Boolean,
     isRefreshing: Boolean,
     onToggleTheme: () -> Unit,
@@ -440,27 +445,34 @@ private fun DemonsCustomHeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 5.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.GridView,
-                contentDescription = null,
-                tint = tokens.accentCyan,
-                modifier = Modifier.size(28.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+            GlassTintedIconBadge(
+                accent = tokens.accentCyan,
+                size = 32.dp,
+                cornerRadius = HudCornerRadius
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.GridView,
+                    contentDescription = null,
+                    tint = tokens.accentCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
                     text = "Demons Custom",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 18.sp
                     ),
                     color = tokens.glassTextPrimary,
                     maxLines = 1,
@@ -469,10 +481,11 @@ private fun DemonsCustomHeaderBar(
                 Text(
                     text = "Đồng hồ • Âm lịch • Thời tiết • Hệ thống",
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 13.sp
                     ),
-                    color = tokens.accentCyan,
+                    color = tokens.glassTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -481,29 +494,24 @@ private fun DemonsCustomHeaderBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            GlassCircleIconButton(
+            ThemeTogglePill(
+                isDark = isDark,
                 onClick = onToggleTheme,
-                accentTint = if (isDark) tokens.accentCyan else tokens.accentAmber,
                 modifier = Modifier.testTag("theme_toggle_button")
-            ) {
-                Icon(
-                    imageVector = if (isDark) Icons.Filled.WbSunny else Icons.Filled.DarkMode,
-                    contentDescription = if (isDark) "Chuyển sang chế độ Sáng" else "Chuyển sang chế độ Đen",
-                    tint = if (isDark) tokens.accentCyan else tokens.glassTextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            )
             GlassCircleIconButton(
                 onClick = onRefresh,
-                accentTint = Color.White,
+                accentTint = tokens.accentCyan,
+                visualSize = 30.dp,
+                cornerRadius = HudCornerRadius,
                 modifier = Modifier.testTag("refresh_button")
             ) {
                 if (isRefreshing) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.8.dp,
                         color = tokens.accentCyan
                     )
                 } else {
@@ -511,7 +519,7 @@ private fun DemonsCustomHeaderBar(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = stringResource(R.string.cd_refresh_data),
                         tint = tokens.glassTextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -520,44 +528,125 @@ private fun DemonsCustomHeaderBar(
 }
 
 @Composable
-private fun LiquidGlassBottomBar(
+private fun ThemeTogglePill(
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalHudGlassTokens.current
+    val fillTop = if (tokens.isDark) Color(0xCC132234) else Color(0xEBFFFFFF)
+    val fillBot = if (tokens.isDark) Color(0xB80B1624) else Color(0xD8E8F1FA)
+    val rimColor = if (tokens.isDark) Color.White.copy(alpha = 0.22f) else Color(0x300B192C)
+    val sunHighlight = if (!isDark) tokens.accentAmber.copy(alpha = 0.28f) else Color.Transparent
+    val moonHighlight = if (isDark) tokens.accentCyan.copy(alpha = 0.22f) else Color.Transparent
+
+    Row(
+        modifier = modifier
+            .width(60.dp)
+            .height(28.dp)
+            .clip(HudShape)
+            .drawWithCache {
+                val cr = HudCornerRadius.toPx()
+                val strokePx = 1.dp.toPx()
+                val inset = strokePx * 0.5f
+                val bg = Brush.verticalGradient(listOf(fillTop, fillBot))
+                val borderSize = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f))
+                val innerCr = CornerRadius((cr - inset).coerceAtLeast(0f), (cr - inset).coerceAtLeast(0f))
+                onDrawBehind {
+                    drawRoundRect(brush = bg, cornerRadius = CornerRadius(cr, cr))
+                    drawRoundRect(
+                        color = rimColor,
+                        topLeft = Offset(inset, inset),
+                        size = borderSize,
+                        cornerRadius = innerCr,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
+            .clickable(
+                role = Role.Switch,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true, color = tokens.accentCyan.copy(alpha = 0.25f)),
+                onClick = onClick
+            )
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(6.dp))
+                .background(sunHighlight),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.WbSunny,
+                contentDescription = if (isDark) "Chuyển sang chế độ Sáng" else null,
+                tint = if (isDark) tokens.accentAmber.copy(alpha = 0.72f) else tokens.accentAmber,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(6.dp))
+                .background(moonHighlight),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.DarkMode,
+                contentDescription = if (!isDark) "Chuyển sang chế độ Tối" else null,
+                tint = if (isDark) tokens.glassTextPrimary else tokens.glassTextSecondary.copy(alpha = 0.65f),
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LiquidGlassBottomBar(
     currentRoute: String,
     destinationHierarchyRoutes: Set<String>,
     onSelectTab: (String) -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
-    val topLineColor = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0x220B192C)
-    val barTop = if (tokens.isDark) Color(0xD90A1728) else Color(0xEBF4F8FD)
-    val barBottom = if (tokens.isDark) Color(0xF5050C17) else Color(0xF5EBF3FA)
+    val rimColor = if (tokens.isDark) Color.White.copy(alpha = 0.16f) else Color(0x280B192C)
+    val barTop = if (tokens.isDark) Color(0xE00B192B) else Color(0xF0F6FAFE)
+    val barBottom = if (tokens.isDark) Color(0xF207101D) else Color(0xF5EBF3FA)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val bgBrush = Brush.verticalGradient(colors = listOf(barTop, barBottom))
-                val lineBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        topLineColor,
-                        topLineColor,
-                        Color.Transparent
-                    )
-                )
-                onDrawBehind {
-                    drawRect(brush = bgBrush)
-                    drawLine(
-                        brush = lineBrush,
-                        start = Offset.Zero,
-                        end = Offset(size.width, 0f),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-            }
             .navigationBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp, top = 4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(HudShape)
+                .drawWithCache {
+                    val cr = HudCornerRadius.toPx()
+                    val strokePx = 1.dp.toPx()
+                    val inset = strokePx * 0.5f
+                    val bgBrush = Brush.verticalGradient(colors = listOf(barTop, barBottom))
+                    val borderSize = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f))
+                    val innerCr = CornerRadius((cr - inset).coerceAtLeast(0f), (cr - inset).coerceAtLeast(0f))
+                    onDrawBehind {
+                        drawRoundRect(brush = bgBrush, cornerRadius = CornerRadius(cr, cr))
+                        drawRoundRect(
+                            color = rimColor,
+                            topLeft = Offset(inset, inset),
+                            size = borderSize,
+                            cornerRadius = innerCr,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -572,52 +661,47 @@ private fun LiquidGlassBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .fillMaxHeight()
+                        .clip(HudShape)
                         .clickable(
                             role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = false, color = tokens.accentCyan.copy(alpha = 0.25f)),
+                            indication = ripple(bounded = true, color = tokens.accentCyan.copy(alpha = 0.22f)),
                             onClick = { onSelectTab(tab.route) }
                         )
-                        .padding(vertical = 2.dp)
                         .testTag("nav_${tab.route}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(56.dp)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
+                            .width(40.dp)
+                            .height(24.dp)
+                            .clip(HudShape)
                             .drawWithCache {
-                                val cr = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                                val cr = CornerRadius(HudCornerRadius.toPx(), HudCornerRadius.toPx())
                                 val strokePx = 1.dp.toPx()
                                 val inset = strokePx * 0.5f
                                 val fill = Brush.verticalGradient(
                                     colors = listOf(
-                                        tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.34f else 0.20f),
-                                        tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.16f else 0.10f)
+                                        tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.28f else 0.18f),
+                                        tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
                                     )
                                 )
-                                val rim = Brush.verticalGradient(
-                                    colors = listOf(
-                                        tokens.accentCyan.copy(alpha = 0.90f),
-                                        tokens.accentCyan.copy(alpha = 0.36f)
-                                    )
-                                )
+                                val rim = tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.72f else 0.55f)
                                 onDrawBehind {
                                     if (selected) {
                                         drawRoundRect(brush = fill, cornerRadius = cr)
                                         drawRoundRect(
-                                            brush = rim,
+                                            color = rim,
                                             topLeft = Offset(inset, inset),
                                             size = Size(
                                                 (size.width - strokePx).coerceAtLeast(1f),
                                                 (size.height - strokePx).coerceAtLeast(1f)
                                             ),
                                             cornerRadius = CornerRadius(
-                                                (size.height * 0.5f - inset).coerceAtLeast(0f),
-                                                (size.height * 0.5f - inset).coerceAtLeast(0f)
+                                                (HudCornerRadius.toPx() - inset).coerceAtLeast(0f),
+                                                (HudCornerRadius.toPx() - inset).coerceAtLeast(0f)
                                             ),
                                             style = Stroke(width = strokePx)
                                         )
@@ -630,14 +714,15 @@ private fun LiquidGlassBottomBar(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = tab.label,
                             tint = contentTint,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = contentTint,

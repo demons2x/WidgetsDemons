@@ -26,6 +26,7 @@ import com.example.model.WeatherDataSource
 import com.example.model.WeatherEffectType
 import com.example.model.WidgetCornerRadius
 import com.example.model.WidgetCustomizationConfig
+import com.example.model.WidgetPresetStyle
 import com.example.model.WindSpeedUnit
 import com.example.util.VietnameseLunarCalendar
 import com.example.weather.WeatherEngine
@@ -72,6 +73,7 @@ data class HudStoredSettings(
     val autoRefreshIntervalMinutes: Int = 60,
     val ramHistory: List<Float> = emptyList(),
     val customization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
+    val selectedWidgetPreset: WidgetPresetStyle = WidgetPresetStyle.COMBO_5X2,
     val githubUpdateRepo: String = ""
 )
 
@@ -199,6 +201,7 @@ class HudPreferencesRepository(
         val CUSTOM_SHOW_TEMP = booleanPreferencesKey("custom_show_temp")
         val CUSTOM_SHOW_RAM = booleanPreferencesKey("custom_show_ram")
         val CUSTOM_SHOW_STORAGE = booleanPreferencesKey("custom_show_storage")
+        val SELECTED_WIDGET_PRESET = stringPreferencesKey("selected_widget_preset")
         val GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
     }
 
@@ -277,8 +280,14 @@ class HudPreferencesRepository(
             autoRefreshIntervalMinutes = prefs[Keys.AUTO_REFRESH_MINUTES] ?: 60,
             ramHistory = history,
             customization = customization,
+            selectedWidgetPreset = parseSelectedWidgetPreset(prefs[Keys.SELECTED_WIDGET_PRESET]),
             githubUpdateRepo = prefs[Keys.GITHUB_UPDATE_REPO] ?: ""
         )
+    }
+
+    private fun parseSelectedWidgetPreset(raw: String?): WidgetPresetStyle {
+        if (raw.isNullOrBlank()) return WidgetPresetStyle.COMBO_5X2
+        return WidgetPresetStyle.entries.firstOrNull { it.name == raw } ?: WidgetPresetStyle.COMBO_5X2
     }
 
     suspend fun getSettings(): HudStoredSettings = runCatching { settingsFlow.first() }
@@ -404,6 +413,12 @@ class HudPreferencesRepository(
     suspend fun setAutoRefreshIntervalMinutes(minutes: Int) {
         appContext.hudDataStore.edit { prefs ->
             prefs[Keys.AUTO_REFRESH_MINUTES] = minutes.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setSelectedWidgetPreset(preset: WidgetPresetStyle) {
+        appContext.hudDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_WIDGET_PRESET] = preset.name
         }
     }
 

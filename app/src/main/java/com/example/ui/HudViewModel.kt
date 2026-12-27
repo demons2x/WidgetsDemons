@@ -80,7 +80,9 @@ data class HudDashboardUiState(
     val weatherApiKeyStatus: WeatherApiKeyStatus = WeatherApiKeyStatus.NOT_CONFIGURED,
     val weatherApiKeyMasked: String = "",
     val weatherApiKeyStatusMessage: String? = null,
-    val isTestingWeatherApiKey: Boolean = false
+    val isTestingWeatherApiKey: Boolean = false,
+    val selectedWidgetPreset: WidgetPresetStyle = WidgetPresetStyle.COMBO_5X2,
+    val pinnedPresets: Set<WidgetPresetStyle> = emptySet()
 )
 
 class HudViewModel(application: Application) : AndroidViewModel(application) {
@@ -141,10 +143,11 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                 val manager = AppWidgetManager.getInstance(application)
                 val pinSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     manager.isRequestPinAppWidgetSupported
+                val pinned = queryPinnedPresets(application)
                 val instantLocal = runCatching { repo.buildInstantLocalState() }.getOrNull()
-                instantLocal to pinSupported
+                Triple(instantLocal, pinSupported, pinned)
             }
-            val (instantLocal, pinSupported) = initResult
+            val (instantLocal, pinSupported, pinned) = initResult
             if (instantLocal != null) {
                 lastTelemetryReadElapsedMs = SystemClock.elapsedRealtime()
             }
@@ -195,7 +198,8 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 current.copy(
                     hudState = nextHud,
-                    isPinSupported = pinSupported
+                    isPinSupported = pinSupported,
+                    pinnedPresets = pinned
                 )
             }
             refreshAll(forceWeather = false)
@@ -218,6 +222,7 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
         WidgetScheduleManager.syncScheduleState(context)
         SystemMonitorEngine.getInstance(context).onAppResume()
+        refreshPinnedPresets()
 
         val cal = Calendar.getInstance()
         val currentHud = _uiState.value.hudState
@@ -369,12 +374,14 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
                         scoped.weatherCode,
                         scoped.isDay
                     )
-                    val activeIsDay = current.previewIsDayOverride ?: scoped.isDay
-                    val activeEffect = current.previewWeatherOverride ?: realEffect
-                    val activeLabel = current.previewWeatherOverride?.displayName
-                        ?: scoped.conditionLabel
+                    val activeIsDay = scoped.isDay
+                    val activeEffect = realEffect
+                    val activeLabel = scoped.conditionLabel
 
                     current.copy(
+                        previewWeatherOverride = null,
+                        previewIsDayOverride = null,
+                        selectedWidgetPreset = settings.selectedWidgetPreset,
                         hudState = current.hudState.copy(
                             hourText = nextHourText,
                             minuteText = nextMinuteText,
@@ -963,8 +970,36 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectWidgetPreset(preset: WidgetPresetStyle) {
+        _uiState.update { it.copy(selectedWidgetPreset = preset) }
+        viewModelScope.launch {
+            repo.setSelectedWidgetPreset(preset)
+        }
+        refreshPinnedPresets()
+    }
+
+    fun refreshPinnedPresets() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val pinned = withContext(Dispatchers.IO) { queryPinnedPresets(app) }
+            _uiState.update { current ->
+                if (current.pinnedPresets == pinned) current else current.copy(pinnedPresets = pinned)
+            }
+        }
+    }
+
+    private fun queryPinnedPresets(context: Context): Set<WidgetPresetStyle> {
+        return runCatching {
+            val manager = AppWidgetManager.getInstance(context)
+            WidgetPresetStyle.entries.filterTo(mutableSetOf()) { preset ->
+                val cls = WidgetCoordinator.providerClassFor(preset)
+                manager.getAppWidgetIds(ComponentName(context, cls)).isNotEmpty()
+            }
+        }.getOrDefault(emptySet())
+    }
+
     fun requestPinWidget() {
-        requestPinWidgetForStyle(WidgetPresetStyle.COMBO_5X2)
+        requestPinWidgetForStyle(_uiState.value.selectedWidgetPreset)
     }
 
     fun requestPinWidgetForStyle(preset: WidgetPresetStyle) {
@@ -974,6 +1009,7 @@ class HudViewModel(application: Application) : AndroidViewModel(application) {
             preset = preset,
             state = _uiState.value.hudState
         )
+        refreshPinnedPresets()
         _uiState.update {
             it.copy(
                 statusMessage = if (success) {

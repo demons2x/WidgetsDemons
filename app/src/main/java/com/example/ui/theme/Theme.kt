@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -8,7 +10,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.example.model.AppThemeMode
+
+/** Single app-wide corner radius token (8dp) for cards, buttons, chips, fields, dialogs, sheets, nav bar, and icon badges. */
+val HudCornerRadius = 8.dp
+val HudShape = RoundedCornerShape(HudCornerRadius)
+val HudShapes = Shapes(
+    extraSmall = HudShape,
+    small = HudShape,
+    medium = HudShape,
+    large = HudShape,
+    extraLarge = HudShape
+)
 
 private val HudDarkColorScheme = darkColorScheme(
     primary = HudCyanPrimary,
@@ -151,6 +165,7 @@ fun HudWidgetTheme(
         MaterialTheme(
             colorScheme = if (useDark) HudDarkColorScheme else HudLightColorScheme,
             typography = Typography,
+            shapes = HudShapes,
             content = content
         )
     }

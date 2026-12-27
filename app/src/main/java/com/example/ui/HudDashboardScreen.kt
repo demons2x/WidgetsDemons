@@ -1,23 +1,23 @@
 package com.example.ui
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.os.PowerManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,17 +28,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Brightness2
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -50,24 +58,24 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,28 +86,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.data.WeatherServiceClient
 import com.example.model.AppThemeMode
@@ -108,27 +111,27 @@ import com.example.model.HudTelemetryMetrics
 import com.example.model.HudTelemetryState
 import com.example.model.WeatherDataSource
 import com.example.model.WeatherEffectType
+import com.example.model.WidgetPresetStyle
 import com.example.ui.components.GlassPillChip
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassProgressBar
 import com.example.ui.components.GlassSecondaryButton
-import com.example.ui.components.GlassTintedIconBadge
 import com.example.ui.components.LiquidGlassSurfaceCard
+import com.example.ui.components.WidgetPresetLiveCanvas
 import com.example.ui.components.WmoWeatherIcon
+import com.example.ui.components.widgetPresetAspectRatio
+import com.example.ui.components.widgetPresetSizeOnly
+import com.example.ui.theme.HudCornerRadius
+import com.example.ui.theme.HudShape
 import com.example.ui.theme.LocalHudGlassTokens
 import com.example.weather.HtcWeatherAssets
 import com.example.widget.HudFonts
-import com.example.widget.HudWidgetRenderer
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private const val PREVIEW_EFFECT_MAX_DURATION_MS = 6_000L
 
 @Immutable
 private data class QuickShortcutItem(
@@ -138,6 +141,7 @@ private data class QuickShortcutItem(
     val onClick: () -> Unit
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HudDashboardHomeContent(
     uiState: HudDashboardUiState,
@@ -149,31 +153,30 @@ fun HudDashboardHomeContent(
     onSelectCity: (CityOption) -> Unit,
     onEnableGps: () -> Unit,
     onLocationPermissionDenied: () -> Unit = {},
-    onToggle24Hour: (Boolean) -> Unit,
-    onToggleFahrenheit: (Boolean) -> Unit,
-    onSelectWeatherEffect: (WeatherEffectType?) -> Unit,
-    onToggleDayNight: (Boolean) -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onToggle24Hour: (Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleFahrenheit: (Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onSelectWeatherEffect: (WeatherEffectType?) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleDayNight: (Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onThemeModeChange: (AppThemeMode) -> Unit = {},
     onSyncWidget: () -> Unit,
     onPinWidget: () -> Unit,
+    onSelectWidgetPreset: (WidgetPresetStyle) -> Unit = {},
     onNavigateWeatherDetails: () -> Unit = {},
     onNavigateHourly: () -> Unit = {},
     onNavigateDaily: () -> Unit = {},
-    onNavigateSystemMonitor: () -> Unit = {},
-    onNavigateWidgetGallery: () -> Unit = {},
-    onNavigateWidgetCustomizer: () -> Unit = {},
-    onNavigateLocations: () -> Unit = {},
-    onNavigateSettings: () -> Unit = {},
-    onNavigateAbout: () -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onNavigateSystemMonitor: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateWidgetGallery: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateWidgetCustomizer: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateLocations: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateSettings: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateAbout: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val hudFonts by produceState(initialValue = HudFonts.fallback(), key1 = context) {
         value = HudFonts.loadAsync(context)
     }
 
-    val previewOverride = uiState.previewWeatherOverride
-    val animTimeState = remember { mutableFloatStateOf(0f) }
+    var showPresetPicker by remember { mutableStateOf(false) }
 
     // Preload only the static weather icon off the main thread
     LaunchedEffect(
@@ -214,124 +217,55 @@ fun HudDashboardHomeContent(
         }
     }
 
-    val shortcuts = remember(
-        onNavigateWeatherDetails,
-        onNavigateHourly,
-        onNavigateDaily,
-        onNavigateSystemMonitor,
-        onNavigateWidgetGallery,
-        onNavigateWidgetCustomizer,
-        onNavigateLocations,
-        onNavigateSettings,
-        onNavigateAbout
-    ) {
-        listOf(
-            QuickShortcutItem("weather", "Thời tiết chi tiết", Icons.Default.Schedule, onNavigateWeatherDetails),
-            QuickShortcutItem("hourly", "Theo giờ 24h", Icons.Default.Schedule, onNavigateHourly),
-            QuickShortcutItem("daily", "7 ngày", Icons.Default.CalendarMonth, onNavigateDaily),
-            QuickShortcutItem("system", "Phần cứng", Icons.Default.Settings, onNavigateSystemMonitor),
-            QuickShortcutItem("gallery", "Kho Widget", Icons.Default.Widgets, onNavigateWidgetGallery),
-            QuickShortcutItem("customize", "Tùy chỉnh", Icons.Default.Tune, onNavigateWidgetCustomizer),
-            QuickShortcutItem("locations", "Địa điểm", Icons.Default.LocationOn, onNavigateLocations),
-            QuickShortcutItem("settings", "Cài đặt", Icons.Default.Settings, onNavigateSettings),
-            QuickShortcutItem("about", "Giới thiệu", Icons.Outlined.Info, onNavigateAbout)
-        )
-    }
-
     val hudState = uiState.hudState
+    val selectedPreset = uiState.selectedWidgetPreset
+    val isSelectedPinned = selectedPreset in uiState.pinnedPresets
 
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 860.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .widthIn(max = 860.dp)
+            .testTag("home_lazy_list"),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        // 1. Selected-widget card
         item(key = "hud_preview") {
-            LiveHudPreviewSection(
+            SelectedWidgetPreviewCard(
                 hudState = hudState,
                 hudFonts = hudFonts,
-                isPlayingEffect = false,
-                animTimeProvider = { animTimeState.floatValue },
+                selectedPreset = selectedPreset,
+                isPinnedOnLauncher = isSelectedPinned,
+                isPinSupported = uiState.isPinSupported,
+                onOpenPicker = { showPresetPicker = true },
+                onPinWidget = onPinWidget,
                 onTapClock = onOpenClock,
                 onTapWeather = onOpenWeatherApp,
-                onTapRefreshAll = onSyncWidget,
-                onPinWidget = onPinWidget,
-                onSyncWidget = onSyncWidget,
-                isPinSupported = uiState.isPinSupported
+                onTapSync = onSyncWidget
             )
         }
 
-        item(key = "quick_shortcuts") {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(items = shortcuts, key = { it.id }) { item ->
-                    GlassPillChip(
-                        selected = false,
-                        onClick = item.onClick,
-                        cornerRadius = 18.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "weather_effects") {
-            WeatherEffectSelectorCard(
-                isDay = hudState.isDay,
-                previewOverride = previewOverride,
-                onSelectEffect = { effect ->
-                    onSelectWeatherEffect(effect)
-                },
-                onToggleDayNight = { nextIsDay ->
-                    onToggleDayNight(nextIsDay)
-                }
+        // 2. CURRENT WEATHER & DATE
+        item(key = "current_weather_date") {
+            CurrentWeatherDateCard(
+                hudState = hudState,
+                onNavigateWeatherDetails = onNavigateWeatherDetails,
+                onNavigateHourly = onNavigateHourly,
+                onNavigateDaily = onNavigateDaily
             )
         }
 
+        // 3. SYSTEM METRICS (single row 4 cards on >=360dp and fontScale<=1.15)
         item(key = "telemetry_grid") {
-            TelemetrySummaryGrid(
-                batteryPercent = hudState.batteryPercent,
-                isCharging = hudState.isCharging,
-                batteryVoltageMv = hudState.batteryVoltageMv,
-                batteryTempC = hudState.batteryTempC,
-                ramUsedGb = hudState.ramUsedGb,
-                ramTotalGb = hudState.ramTotalGb,
-                ramUsedPercent = hudState.ramUsedPercent,
-                storageUsedGb = hudState.storageUsedGb,
-                storageTotalGb = hudState.storageTotalGb,
-                storageUsedPercent = hudState.storageUsedPercent,
+            HomeSystemMetricsSection(
+                hudState = hudState,
                 onRefreshAll = onSyncWidget
             )
         }
 
+        // 4. LÀM MỚI DỮ LIỆU
         item(key = "weather_refresh") {
-            WeatherRefreshCard(
-                locationName = hudState.locationName,
-                conditionLabel = hudState.weatherConditionLabel,
-                weatherCode = hudState.weatherCode,
-                isDay = hudState.isDay,
-                currentTempC = hudState.currentTempC,
-                highTempC = hudState.highTempC,
-                lowTempC = hudState.lowTempC,
-                useFahrenheit = hudState.useFahrenheit,
+            CompactWeatherRefreshCard(
                 weatherSource = hudState.weatherSource,
                 weatherValidAtMillis = hudState.weatherValidAtMillis,
                 weatherUpdatedAtMillis = hudState.weatherUpdatedAtMillis,
@@ -344,11 +278,11 @@ fun HudDashboardHomeContent(
             )
         }
 
+        // 5. KHU VỰC THEO DÕI & GPS
         item(key = "location_config") {
-            LocationConfigCard(
+            CompactLocationConfigCard(
                 locationName = hudState.locationName,
                 useGpsLocation = hudState.useGpsLocation,
-                weatherSource = hudState.weatherSource,
                 searchQuery = uiState.searchQuery,
                 searchResults = uiState.searchResults,
                 isSearching = uiState.isSearching,
@@ -378,485 +312,594 @@ fun HudDashboardHomeContent(
             )
         }
 
-        item(key = "display_settings") {
-            DisplaySettingsCard(
-                themeMode = hudState.themeMode,
-                use24Hour = hudState.use24Hour,
-                useFahrenheit = hudState.useFahrenheit,
-                onThemeModeChange = onThemeModeChange,
-                onToggle24Hour = onToggle24Hour,
-                onToggleFahrenheit = onToggleFahrenheit
-            )
-        }
-
         item(key = "bottom_spacer") {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
+    }
+
+    if (showPresetPicker) {
+        WidgetPresetPickerSheet(
+            hudState = hudState,
+            hudFonts = hudFonts,
+            selectedPreset = selectedPreset,
+            pinnedPresets = uiState.pinnedPresets,
+            onSelectPreset = { preset ->
+                onSelectWidgetPreset(preset)
+                showPresetPicker = false
+            },
+            onDismiss = { showPresetPicker = false }
+        )
     }
 }
 
 @Composable
-private fun LiveHudPreviewSection(
+private fun SelectedWidgetPreviewCard(
     hudState: HudTelemetryState,
     hudFonts: HudFonts,
-    isPlayingEffect: Boolean,
-    animTimeProvider: () -> Float,
+    selectedPreset: WidgetPresetStyle,
+    isPinnedOnLauncher: Boolean,
+    @Suppress("UNUSED_PARAMETER") isPinSupported: Boolean,
+    onOpenPicker: () -> Unit,
+    onPinWidget: () -> Unit,
     onTapClock: () -> Unit,
     onTapWeather: () -> Unit,
-    onTapRefreshAll: () -> Unit,
-    onPinWidget: () -> Unit,
-    onSyncWidget: () -> Unit,
-    isPinSupported: Boolean
+    onTapSync: () -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
-    val previewTitle = remember(tokens.accentCyan, tokens.glassTextPrimary) {
-        buildAnnotatedString {
-            withStyle(SpanStyle(color = tokens.glassTextPrimary, fontWeight = FontWeight.Bold)) {
-                append("LIQUID GLASS HUD ")
-            }
-            withStyle(SpanStyle(color = tokens.accentCyan, fontWeight = FontWeight.Bold)) {
-                append("• 5x2")
-            }
-        }
-    }
+    val statusColor = if (isPinnedOnLauncher) tokens.accentGreen else tokens.glassTextSecondary
+    val statusLabel = if (isPinnedOnLauncher) "Đang hoạt động" else "Chưa ghim"
+    val realRatio = widgetPresetAspectRatio(selectedPreset)
 
     LiquidGlassSurfaceCard(
-        cornerRadius = 24.dp,
-        contentPadding = 16.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_selected_widget_card"),
+        cornerRadius = HudCornerRadius,
+        accentColor = tokens.accentCyan,
+        strongTint = true,
+        contentPaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
+        // Header row: title + status left, 2 compact buttons right
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = previewTitle,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "${hudState.weatherConditionLabel} • ${if (hudState.isDay) "Ban ngày" else "Ban đêm"}",
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                color = tokens.glassTextPrimary.copy(alpha = 0.84f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2.45f)
-                .clip(RoundedCornerShape(16.dp))
-                .drawWithCache {
-                    val bgBrush = Brush.linearGradient(
-                        colors = if (tokens.isDark) {
-                            listOf(Color(0xFF0A1626), Color(0xFF17273D), Color(0xFF0C1728))
-                        } else {
-                            listOf(Color(0xFF19283D), Color(0xFF283B54), Color(0xFF142235))
-                        }
-                    )
-                    val rimStroke = Stroke(width = 1.dp.toPx())
-                    val cr = 16.dp.toPx()
-                    val rimBrush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.30f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.20f)
-                        )
-                    )
-                    onDrawBehind {
-                        drawRoundRect(brush = bgBrush, cornerRadius = CornerRadius(cr, cr))
-                        drawRoundRect(
-                            brush = rimBrush,
-                            cornerRadius = CornerRadius(cr, cr),
-                            style = rimStroke
-                        )
-                    }
-                }
-                .pointerInput(onTapClock, onTapWeather, onTapRefreshAll) {
-                    detectTapGestures { offset ->
-                        val normX = offset.x / size.width.toFloat().coerceAtLeast(1f)
-                        val normY = offset.y / size.height.toFloat().coerceAtLeast(1f)
-                        when {
-                            normX >= 0.80f && normY <= 0.13f -> onTapRefreshAll()
-                            normX <= 0.48f && normY <= 0.62f -> onTapClock()
-                            normX > 0.48f && normY <= 0.62f -> onTapWeather()
-                            else -> onTapRefreshAll()
-                        }
-                    }
-                }
-                .testTag("hud_live_preview_canvas")
-        ) {
-            val spriteEpoch by HtcWeatherAssets.spriteReadyEpoch.collectAsStateWithLifecycle()
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val readyEpoch = spriteEpoch
-                val t = if (isPlayingEffect) animTimeProvider() else 0f
-                if (readyEpoch >= 0) {
-                    drawIntoCanvas { canvas ->
-                        HudWidgetRenderer.drawHud(
-                            canvas = canvas.nativeCanvas,
-                            width = size.width,
-                            height = size.height,
-                            state = hudState,
-                            fonts = hudFonts,
-                            animTimeSec = 0f,
-                            clockFlipProgress = 1f,
-                            includeWeatherEffects = false
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassPrimaryButton(
-                onClick = onPinWidget,
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("pin_widget_button"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+                    .padding(end = 6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.AddToHomeScreen,
-                    contentDescription = stringResource(R.string.cd_pin_widget),
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isPinSupported) "Ghim ra màn hình (5x2)" else "Hướng dẫn thêm Widget 5x2",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            GlassSecondaryButton(
-                onClick = onSyncWidget,
-                modifier = Modifier.testTag("sync_widget_button"),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Đồng bộ", maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeatherEffectSelectorCard(
-    isDay: Boolean,
-    previewOverride: WeatherEffectType?,
-    onSelectEffect: (WeatherEffectType?) -> Unit,
-    onToggleDayNight: (Boolean) -> Unit
-) {
-    val tokens = LocalHudGlassTokens.current
-    val effects = remember { WeatherEffectType.entries.toList() }
-
-    LiquidGlassSurfaceCard(
-        cornerRadius = 24.dp,
-        contentPadding = 16.dp
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(
-                    text = "HIỆU ỨNG THỜI TIẾT (10 TRẠNG THÁI)",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                    text = "Widget đang chọn",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 14.sp
                     ),
                     color = tokens.glassTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 12.sp
+                        ),
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("selected_widget_status")
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassPrimaryButton(
+                    onClick = onOpenPicker,
+                    minHeight = 28.dp,
+                    cornerRadius = HudCornerRadius,
+                    startColor = tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.90f else 1f),
+                    endColor = tokens.accentBlue,
+                    contentColor = Color.White,
+                    borderColor = tokens.accentCyan.copy(alpha = 0.65f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("choose_widget_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GridView,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Chọn widget",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                GlassSecondaryButton(
+                    onClick = onPinWidget,
+                    minHeight = 28.dp,
+                    cornerRadius = HudCornerRadius,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("pin_widget_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = stringResource(R.string.cd_pin_widget),
+                        tint = tokens.accentCyan,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Ghim nhanh",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Preview at real aspect ratio strictly within bounds (no vertical or horizontal overflow)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val previewH = minOf(124.dp, maxWidth / realRatio)
+            WidgetPresetLiveCanvas(
+                state = hudState,
+                preset = selectedPreset,
+                fonts = hudFonts,
+                onTapClock = onTapClock,
+                onTapWeather = onTapWeather,
+                onTapSync = onTapSync,
+                minuteGranularThrottle = false,
+                modifier = Modifier
+                    .height(previewH)
+                    .width(previewH * realRatio)
+                    .testTag("hud_live_preview_canvas")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(5.dp))
+
+        // Footer row: taps open picker
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(HudShape)
+                .clickable(onClick = onOpenPicker)
+                .testTag("selected_widget_footer"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${selectedPreset.displayName} • ${widgetPresetSizeOnly(selectedPreset)}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 12.sp
+                ),
+                color = tokens.glassTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
+            )
+            Text(
+                text = "Chạm để đổi widget khác từ Thư viện (12 kiểu)",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp
+                ),
+                color = tokens.glassTextSecondary.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CurrentWeatherDateCard(
+    hudState: HudTelemetryState,
+    onNavigateWeatherDetails: () -> Unit,
+    onNavigateHourly: () -> Unit,
+    onNavigateDaily: () -> Unit
+) {
+    val tokens = LocalHudGlassTokens.current
+    val unitSuffix = if (hudState.useFahrenheit) "°F" else "°C"
+    fun formatTemp(tempC: Int?, withUnit: Boolean = false): String {
+        if (tempC == null) return "--"
+        val converted = if (hudState.useFahrenheit) ((tempC * 9f / 5f) + 32f).roundToInt() else tempC
+        return if (withUnit) "$converted$unitSuffix" else "$converted°"
+    }
+
+    LiquidGlassSurfaceCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_weather_date_card"),
+        cornerRadius = HudCornerRadius,
+        contentPaddingValues = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = "CURRENT WEATHER & DATE",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp,
+                lineHeight = 14.sp
+            ),
+            color = tokens.glassTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(3.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                WmoWeatherIcon(
+                    wmoCode = hudState.weatherCode,
+                    isDay = hudState.isDay,
+                    modifier = Modifier.size(38.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = hudState.locationName,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 13.sp
+                        ),
+                        color = tokens.glassTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatTemp(hudState.currentTempC, withUnit = true),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 25.sp
+                        ),
+                        color = tokens.glassTextPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${hudState.weatherConditionLabel} • ${formatTemp(hudState.highTempC)} / ${formatTemp(hudState.lowTempC)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp
+                        ),
+                        color = tokens.glassTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = if (previewOverride == null) {
-                        "Đang chạy tự động theo thời tiết thực tế"
-                    } else {
-                        "Đang xem thử (tĩnh): ${previewOverride.displayName}"
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.glassTextSecondary,
+                    text = hudState.gregorianDateText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 14.sp
+                    ),
+                    color = tokens.glassTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            GlassSecondaryButton(
-                onClick = { onToggleDayNight(!isDay) },
-                accentColor = if (isDay) tokens.accentCyan else tokens.accentBlue,
-                active = true,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier.testTag("day_night_toggle_button")
-            ) {
-                Icon(
-                    imageVector = if (isDay) Icons.Default.WbSunny else Icons.Default.Brightness2,
-                    contentDescription = null,
-                    tint = if (isDay) tokens.accentAmber else tokens.accentBlue,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isDay) "Ngày" else "Đêm",
-                    color = tokens.glassTextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+                if (hudState.lunarDateText.isNotBlank()) {
+                    Text(
+                        text = hudState.lunarDateText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp
+                        ),
+                        color = tokens.glassTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
-        LazyRow(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            item(key = "effect_auto") {
-                val autoSelected = previewOverride == null
-                GlassPillChip(
-                    selected = autoSelected,
-                    onClick = { onSelectEffect(null) },
-                    cornerRadius = 14.dp,
-                    selectedAccent = tokens.accentGreen,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
-                    modifier = Modifier.testTag("weather_chip_auto")
-                ) {
-                    Text(text = "Tự động", maxLines = 1)
-                }
-            }
-            items(items = effects, key = { it.name }) { effect ->
-                val selected = previewOverride == effect
-                GlassPillChip(
-                    selected = selected,
-                    onClick = { onSelectEffect(effect) },
-                    cornerRadius = 14.dp,
-                    selectedAccent = tokens.accentCyan,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
-                    modifier = Modifier.testTag("weather_chip_${effect.name.lowercase(Locale.US)}")
-                ) {
-                    Text(text = effect.displayName, maxLines = 1)
-                }
-            }
+            CompactActionBtn(
+                icon = Icons.Filled.Cloud,
+                iconTint = tokens.accentCyan,
+                label = "Thời tiết chi tiết",
+                onClick = onNavigateWeatherDetails,
+                modifier = Modifier
+                    .weight(1.12f)
+                    .testTag("home_btn_weather_details")
+            )
+            CompactActionBtn(
+                icon = Icons.Filled.Schedule,
+                iconTint = tokens.accentCyan,
+                label = "Theo giờ 24h",
+                onClick = onNavigateHourly,
+                modifier = Modifier
+                    .weight(0.96f)
+                    .testTag("home_btn_hourly")
+            )
+            CompactActionBtn(
+                icon = Icons.Filled.CalendarMonth,
+                iconTint = tokens.accentCyan,
+                label = "Dự báo 7 ngày",
+                onClick = onNavigateDaily,
+                modifier = Modifier
+                    .weight(0.96f)
+                    .testTag("home_btn_daily")
+            )
         }
     }
 }
 
 @Composable
-private fun TelemetrySummaryGrid(
-    batteryPercent: Int,
-    isCharging: Boolean,
-    batteryVoltageMv: Int,
-    batteryTempC: Float,
-    ramUsedGb: Float,
-    ramTotalGb: Float,
-    ramUsedPercent: Int,
-    storageUsedGb: Float,
-    storageTotalGb: Float,
-    storageUsedPercent: Int,
+private fun CompactActionBtn(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalHudGlassTokens.current
+    GlassSecondaryButton(
+        onClick = onClick,
+        minHeight = 28.dp,
+        cornerRadius = HudCornerRadius,
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.height(28.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(12.dp)
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        AutoShrinkSingleLineText(
+            text = label,
+            maxFontSize = 10.sp,
+            minFontSize = 8.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.glassTextPrimary
+        )
+    }
+}
+
+@Composable
+private fun HomeSystemMetricsSection(
+    hudState: HudTelemetryState,
     onRefreshAll: () -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
-    val tempProgress = ((batteryTempC - 20f) / 30f).coerceIn(0.08f, 1f)
+    val fontScale = LocalDensity.current.fontScale
+    val tempProgress = ((hudState.batteryTempC - 20f) / 30f).coerceIn(0.08f, 1f)
     val batteryAccent = tokens.accentGreen
-    val tempAccent = Color(HudTelemetryMetrics.resolveTemperatureColorArgb(batteryTempC))
+    val tempAccent = Color(HudTelemetryMetrics.resolveTemperatureColorArgb(hudState.batteryTempC))
     val ramAccent = tokens.accentPurple
     val storageAccent = tokens.accentCyan
 
-    EqualTelemetryGrid(modifier = Modifier.fillMaxWidth()) {
-        TelemetryTileCard(
-            modifier = Modifier.testTag("telemetry_card_pin"),
-            title = "PIN",
-            value = "$batteryPercent%",
-            subtitle = if (isCharging) "Đang sạc • ${batteryVoltageMv}mV" else "Dùng pin • ${batteryVoltageMv}mV",
-            accent = batteryAccent,
-            progress = batteryPercent / 100f,
-            barStartColor = batteryAccent.copy(alpha = 0.72f),
-            barEndColor = batteryAccent,
-            icon = Icons.Default.BatteryChargingFull,
-            onClick = onRefreshAll
-        )
-        TelemetryTileCard(
-            modifier = Modifier.testTag("telemetry_card_temp"),
-            title = "NHIỆT ĐỘ",
-            value = String.format(Locale.US, "%.1f°C", batteryTempC),
-            subtitle = "${HudTelemetryMetrics.resolveTemperatureStatusLabel(batteryTempC)} • Cảm biến pin",
-            accent = tempAccent,
-            progress = tempProgress,
-            barStartColor = tokens.accentBlue,
-            barEndColor = tempAccent,
-            icon = Icons.Default.Thermostat,
-            onClick = onRefreshAll
-        )
-        TelemetryTileCard(
-            modifier = Modifier.testTag("telemetry_card_ram"),
-            title = "RAM",
-            value = HudTelemetryMetrics.formatCapacityRatio(ramUsedGb, ramTotalGb),
-            subtitle = "Đang dùng $ramUsedPercent% RAM",
-            accent = ramAccent,
-            progress = ramUsedPercent / 100f,
-            barStartColor = tokens.accentIndigo,
-            barEndColor = Color(0xFFC084FC),
-            icon = Icons.Default.Memory,
-            onClick = onRefreshAll
-        )
-        TelemetryTileCard(
-            modifier = Modifier.testTag("telemetry_card_storage"),
-            title = "BỘ NHỚ",
-            value = HudTelemetryMetrics.formatCapacityRatio(storageUsedGb, storageTotalGb),
-            subtitle = "Đang dùng $storageUsedPercent% bộ nhớ",
-            accent = storageAccent,
-            progress = storageUsedPercent / 100f,
-            barStartColor = Color(0xFF0EA5E9),
-            barEndColor = Color(0xFF67E8F9),
-            icon = Icons.Default.Storage,
-            onClick = onRefreshAll
-        )
+    val tempValueText = if (hudState.useFahrenheit) {
+        String.format(Locale.US, "%.1f°F", (hudState.batteryTempC * 9f / 5f) + 32f)
+    } else {
+        String.format(Locale.US, "%.1f°C", hudState.batteryTempC)
     }
-}
 
-@Composable
-private fun EqualTelemetryGrid(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Layout(modifier = modifier, content = content) { measurables, constraints ->
-        val spacingPx = 10.dp.roundToPx()
-        val columns = if (constraints.maxWidth >= 680.dp.roundToPx() && measurables.size == 4) 4 else 2
-        val totalGapW = spacingPx * (columns - 1)
-        val cellWidth = ((constraints.maxWidth - totalGapW) / columns).coerceAtLeast(1)
-        val minHeightPx = 112.dp.roundToPx()
-        val maxChildIntrinsicH = measurables.maxOfOrNull { it.maxIntrinsicHeight(cellWidth) } ?: minHeightPx
-        val cellHeight = maxOf(minHeightPx, maxChildIntrinsicH)
-        val childConstraints = Constraints.fixed(width = cellWidth, height = cellHeight)
-        val placeables = measurables.map { it.measure(childConstraints) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_system_metrics_section")
+    ) {
+        Text(
+            text = "SYSTEM METRICS",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp,
+                lineHeight = 14.sp
+            ),
+            color = tokens.glassTextPrimary,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(4.dp))
 
-        val rows = (placeables.size + columns - 1) / columns
-        val totalWidth = cellWidth * columns + totalGapW
-        val totalHeight = cellHeight * rows + spacingPx * (rows - 1).coerceAtLeast(0)
-
-        layout(totalWidth, totalHeight) {
-            placeables.forEachIndexed { index, placeable ->
-                val col = index % columns
-                val row = index / columns
-                placeable.placeRelative(
-                    col * (cellWidth + spacingPx),
-                    row * (cellHeight + spacingPx)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val useTwoByTwo = maxWidth < 360.dp || fontScale > 1.15f
+            val columns = if (useTwoByTwo) 2 else 4
+            val gap = 6.dp
+            val cards = listOf(
+                Triple(
+                    "telemetry_card_pin",
+                    Triple("PIN", if (hudState.batteryAvailable) "${hudState.batteryPercent}%" else "--", if (hudState.batteryAvailable) {
+                        val mV = if (hudState.batteryVoltageMv > 0) "${hudState.batteryVoltageMv}mV • " else ""
+                        mV + if (hudState.isCharging) "Sạc" else "Dùng"
+                    } else "Không khả dụng"),
+                    Triple(batteryAccent, Icons.Default.BatteryChargingFull, if (hudState.batteryAvailable) hudState.batteryPercent / 100f else 0f)
+                ),
+                Triple(
+                    "telemetry_card_temp",
+                    Triple("NHIỆT ĐỘ", if (hudState.batteryTempAvailable) tempValueText else "--", if (hudState.batteryTempAvailable) {
+                        "${HudTelemetryMetrics.resolveTemperatureStatusLabel(hudState.batteryTempC)} • Cảm biến pin"
+                    } else "Không khả dụng"),
+                    Triple(tempAccent, Icons.Default.Thermostat, if (hudState.batteryTempAvailable) tempProgress else 0f)
+                ),
+                Triple(
+                    "telemetry_card_ram",
+                    Triple("RAM", if (hudState.ramAvailable) HudTelemetryMetrics.formatCapacityRatio(hudState.ramUsedGb, hudState.ramTotalGb) else "--", if (hudState.ramAvailable) {
+                        "Đang dùng ${hudState.ramUsedPercent}%"
+                    } else "Không khả dụng"),
+                    Triple(ramAccent, Icons.Default.Memory, if (hudState.ramAvailable) hudState.ramUsedPercent / 100f else 0f)
+                ),
+                Triple(
+                    "telemetry_card_storage",
+                    Triple("BỘ NHỚ", if (hudState.storageAvailable) HudTelemetryMetrics.formatCapacityRatio(hudState.storageUsedGb, hudState.storageTotalGb) else "--", if (hudState.storageAvailable) {
+                        "Đang dùng ${hudState.storageUsedPercent}%"
+                    } else "Không khả dụng"),
+                    Triple(storageAccent, Icons.Default.Storage, if (hudState.storageAvailable) hudState.storageUsedPercent / 100f else 0f)
                 )
+            )
+
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    cards.forEach { (tag, texts, visual) ->
+                        val (label, value, detail) = texts
+                        val (accent, icon, progress) = visual
+                        val barEnd = when (tag) {
+                            "telemetry_card_temp" -> tokens.accentOrange
+                            "telemetry_card_ram" -> Color(0xFFC084FC)
+                            "telemetry_card_storage" -> Color(0xFF67E8F9)
+                            else -> accent
+                        }
+                        CompactMetricTile(
+                            modifier = Modifier.testTag(tag),
+                            label = label,
+                            value = value,
+                            detail = detail,
+                            accent = accent,
+                            barEnd = barEnd,
+                            icon = icon,
+                            progress = progress,
+                            onClick = onRefreshAll
+                        )
+                    }
+                }
+            ) { measurables, constraints ->
+                val spacingPx = gap.roundToPx()
+                val totalGapW = spacingPx * (columns - 1)
+                val cellWidth = ((constraints.maxWidth - totalGapW) / columns).coerceAtLeast(1)
+                val minCellH = 62.dp.roundToPx()
+                val maxIntrinsicH = measurables.maxOfOrNull { it.maxIntrinsicHeight(cellWidth) } ?: minCellH
+                val cellHeight = maxOf(minCellH, maxIntrinsicH)
+                val childConstraints = Constraints.fixed(width = cellWidth, height = cellHeight)
+                val placeables = measurables.map { it.measure(childConstraints) }
+                val rows = (placeables.size + columns - 1) / columns
+                val totalHeight = cellHeight * rows + spacingPx * (rows - 1).coerceAtLeast(0)
+                layout(constraints.maxWidth, totalHeight) {
+                    placeables.forEachIndexed { idx, placeable ->
+                        val c = idx % columns
+                        val r = idx / columns
+                        placeable.placeRelative(
+                            x = c * (cellWidth + spacingPx),
+                            y = r * (cellHeight + spacingPx)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TelemetryTileCard(
+private fun CompactMetricTile(
     modifier: Modifier = Modifier,
-    title: String,
+    label: String,
     value: String,
-    subtitle: String,
+    detail: String,
     accent: Color,
-    progress: Float,
-    barStartColor: Color,
-    barEndColor: Color,
+    barEnd: Color,
     icon: ImageVector,
+    progress: Float,
     onClick: () -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
     LiquidGlassSurfaceCard(
         modifier = modifier.fillMaxSize(),
-        cornerRadius = 20.dp,
+        cornerRadius = HudCornerRadius,
         accentColor = accent,
-        strongTint = true,
-        contentPadding = 13.dp,
+        strongTint = false,
+        contentPaddingValues = PaddingValues(horizontal = 7.dp, vertical = 5.dp),
         onClick = onClick
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            GlassTintedIconBadge(accent = accent, size = 40.dp, cornerRadius = 12.dp) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accent,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = tokens.glassTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                    color = tokens.glassTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accent,
+                modifier = Modifier.size(11.dp)
+            )
+            AutoShrinkSingleLineText(
+                text = label,
+                maxFontSize = 9.5.sp,
+                minFontSize = 7.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.glassTextSecondary
+            )
         }
+        Spacer(modifier = Modifier.height(2.dp))
+        AutoShrinkSingleLineText(
+            text = value,
+            maxFontSize = 13.5.sp,
+            minFontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.glassTextPrimary
+        )
+        Spacer(modifier = Modifier.height(1.dp))
+        AutoShrinkSingleLineText(
+            text = detail,
+            maxFontSize = 9.sp,
+            minFontSize = 6.8.sp,
+            fontWeight = FontWeight.Normal,
+            color = tokens.glassTextSecondary
+        )
         Spacer(modifier = Modifier.weight(1f))
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         GlassProgressBar(
             progress = progress,
-            startColor = barStartColor,
-            endColor = barEndColor,
-            height = 6.dp
+            startColor = accent.copy(alpha = 0.80f),
+            endColor = barEnd,
+            height = 4.dp
         )
     }
 }
 
 @Composable
-private fun WeatherRefreshCard(
-    locationName: String,
-    conditionLabel: String,
-    weatherCode: Int,
-    isDay: Boolean,
-    currentTempC: Int?,
-    highTempC: Int?,
-    lowTempC: Int?,
-    useFahrenheit: Boolean,
+private fun CompactWeatherRefreshCard(
     weatherSource: WeatherDataSource,
     weatherValidAtMillis: Long,
     weatherUpdatedAtMillis: Long,
@@ -868,27 +911,23 @@ private fun WeatherRefreshCard(
     onSelectInterval: (Int) -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
-    val unitSuffix = if (useFahrenheit) "°F" else "°C"
-    fun formatTemp(tempC: Int?): String {
-        if (tempC == null) return "--"
-        val converted = if (useFahrenheit) ((tempC * 9f / 5f) + 32f).roundToInt() else tempC
-        return "$converted$unitSuffix"
-    }
-
-    val updatedText = remember(weatherValidAtMillis, weatherUpdatedAtMillis, weatherSource, isWeatherStale) {
+    val subtitleText = remember(weatherValidAtMillis, weatherUpdatedAtMillis, weatherSource, isWeatherStale) {
         if (weatherUpdatedAtMillis <= 0L && weatherValidAtMillis <= 0L) {
             "Chưa có dữ liệu thời tiết cho vị trí hiện tại"
         } else {
             val fmt = SimpleDateFormat("HH:mm • dd/MM", Locale.forLanguageTag("vi-VN"))
-            val parts = mutableListOf<String>()
-            if (weatherValidAtMillis > 0L) {
-                parts.add("Dữ liệu lúc ${fmt.format(Date(weatherValidAtMillis))}")
+            val refTs = weatherUpdatedAtMillis.takeIf { it > 0L } ?: weatherValidAtMillis
+            val stalePrefix = if (isWeatherStale) "Dữ liệu cũ • " else ""
+            val shortSource = when (weatherSource) {
+                WeatherDataSource.MET_NORWAY_PRIMARY,
+                WeatherDataSource.FORECAST_FALLBACK -> "MET Norway"
+                WeatherDataSource.WEATHER_API_PRIMARY -> "WeatherAPI"
+                WeatherDataSource.OPEN_METEO_FALLBACK,
+                WeatherDataSource.LIVE_OPEN_METEO -> "Open-Meteo"
+                WeatherDataSource.CACHED_OFFLINE -> "Ngoại tuyến"
+                else -> weatherSource.label
             }
-            if (weatherUpdatedAtMillis > 0L) {
-                parts.add("Tải lúc ${fmt.format(Date(weatherUpdatedAtMillis))}")
-            }
-            val prefix = if (isWeatherStale) "Lưu đệm cũ • " else ""
-            "$prefix${weatherSource.label} • ${parts.joinToString(" • ")}"
+            "${stalePrefix}Cập nhật ($shortSource) • Lúc ${fmt.format(Date(refTs))}"
         }
     }
 
@@ -901,166 +940,148 @@ private fun WeatherRefreshCard(
         )
     }
 
-    LiquidGlassSurfaceCard(cornerRadius = 24.dp, contentPadding = 16.dp) {
+    LiquidGlassSurfaceCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_refresh_card"),
+        cornerRadius = HudCornerRadius,
+        contentPaddingValues = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(
-                    text = "LÀM MỚI DỮ LIỆU THỜI TIẾT",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = tokens.glassTextPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = updatedText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.glassTextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            GlassPrimaryButton(
-                onClick = onRefreshWeather,
-                enabled = !isRefreshingWeather,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                modifier = Modifier.testTag("refresh_weather_button")
-            ) {
-                if (isRefreshingWeather) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = tokens.primaryButtonContent
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Đang tải...")
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh_data),
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Làm mới", maxLines = 1)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(tokens.glassPanelTint)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
-                    text = "$locationName • $conditionLabel",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                    text = "LÀM MỚI DỮ LIỆU",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.3.sp,
+                        lineHeight = 14.sp
                     ),
                     color = tokens.glassTextPrimary,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp
+                    ),
+                    color = if (isWeatherStale) tokens.accentOrange else tokens.glassTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Cao ${formatTemp(highTempC)}  •  Thấp ${formatTemp(lowTempC)}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.glassTextSecondary
-                )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                WmoWeatherIcon(
-                    wmoCode = weatherCode,
-                    isDay = isDay,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = formatTemp(currentTempC),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = tokens.glassTextPrimary
-                )
+
+            GlassSecondaryButton(
+                onClick = onRefreshWeather,
+                enabled = !isRefreshingWeather,
+                minHeight = 28.dp,
+                cornerRadius = HudCornerRadius,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .height(28.dp)
+                    .testTag("refresh_weather_button")
+            ) {
+                if (isRefreshingWeather) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.6.dp,
+                        color = tokens.accentCyan
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Đang tải...", fontSize = 10.sp, maxLines = 1)
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.cd_refresh_data),
+                        tint = tokens.accentCyan,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Làm mới", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
 
         if (!weatherError.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = "Lỗi đồng bộ: $weatherError",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.accentOrange
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = tokens.accentOrange,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
+        // Segmented control: 32dp tall, 8dp corner
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Schedule,
-                contentDescription = null,
-                tint = tokens.glassTextPrimary.copy(alpha = 0.90f),
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = "Chu kỳ tự động làm mới",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = tokens.glassTextPrimary
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(HudShape)
+                .background(if (tokens.isDark) Color(0x660A1525) else Color(0x180B192C))
+                .border(
+                    width = 1.dp,
+                    color = if (tokens.isDark) Color.White.copy(alpha = 0.14f) else Color(0x240B192C),
+                    shape = HudShape
+                )
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             intervalOptions.forEach { (minutes, label) ->
                 val selected = autoRefreshIntervalMinutes == minutes
-                GlassPillChip(
-                    selected = selected,
-                    onClick = { onSelectInterval(minutes) },
-                    cornerRadius = 14.dp,
-                    selectedAccent = tokens.accentIndigo,
-                    useSolidSelectedFill = true,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                val bgBrush = if (selected) {
+                    Brush.verticalGradient(
+                        listOf(
+                            tokens.accentBlue.copy(alpha = if (tokens.isDark) 0.90f else 0.92f),
+                            tokens.accentCyan.copy(alpha = if (tokens.isDark) 0.72f else 0.80f)
+                        )
+                    )
+                } else {
+                    SolidColor(Color.Transparent)
+                }
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("auto_refresh_chip_$minutes")
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShapeCompat)
+                        .background(bgBrush)
+                        .clickable(
+                            role = Role.RadioButton,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = true, color = tokens.accentCyan.copy(alpha = 0.25f)),
+                            onClick = { onSelectInterval(minutes) }
+                        )
+                        .testTag("auto_refresh_chip_$minutes"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(text = label, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    AutoShrinkSingleLineText(
+                        text = label,
+                        maxFontSize = 10.5.sp,
+                        minFontSize = 8.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) Color.White else tokens.glassTextSecondary
+                    )
                 }
             }
         }
     }
 }
 
+private val RoundedCornerShapeCompat = HudShape
+
 @Composable
-private fun LocationConfigCard(
+private fun CompactLocationConfigCard(
     locationName: String,
     useGpsLocation: Boolean,
-    weatherSource: WeatherDataSource,
     searchQuery: String,
     searchResults: List<CityOption>,
     isSearching: Boolean,
@@ -1069,114 +1090,121 @@ private fun LocationConfigCard(
     onRequestGps: () -> Unit
 ) {
     val tokens = LocalHudGlassTokens.current
-    val sourceHint = if (weatherSource == WeatherDataSource.UNAVAILABLE) "Chưa đồng bộ" else weatherSource.label
     val cities = remember { WeatherServiceClient.presetVietnamCities }
 
-    LiquidGlassSurfaceCard(cornerRadius = 24.dp, contentPadding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.LocationOn,
-                contentDescription = null,
-                tint = tokens.glassTextPrimary,
-                modifier = Modifier.size(19.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "KHU VỰC THỜI TIẾT: $locationName",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = tokens.glassTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.height(3.dp))
+    LiquidGlassSurfaceCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_location_card"),
+        cornerRadius = HudCornerRadius,
+        contentPaddingValues = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+    ) {
         Text(
-            text = if (useGpsLocation) {
-                "Định vị GPS tự động đang bật • $sourceHint"
-            } else {
-                "Đang dùng khu vực chọn thủ công • $sourceHint"
-            },
-            style = MaterialTheme.typography.bodySmall.copy(
+            text = "KHU VỰC THEO DÕI & GPS",
+            style = MaterialTheme.typography.titleSmall.copy(
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp,
+                lineHeight = 14.sp
             ),
-            color = if (useGpsLocation) tokens.accentGreen else tokens.glassTextSecondary
+            color = tokens.glassTextPrimary,
+            maxLines = 1
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = {
-                    Text(
-                        text = "Tìm thành phố (vd: Cần Thơ, Hà Nội)...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.glassTextSecondary,
-                        maxLines = 2
+            // Compact 32dp search field with 8dp corner
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(HudShape)
+                    .background(if (tokens.isDark) Color(0x70101D30) else Color(0xD8FFFFFF))
+                    .border(
+                        width = 1.dp,
+                        color = if (tokens.isDark) Color.White.copy(alpha = 0.16f) else Color(0x280B192C),
+                        shape = HudShape
                     )
-                },
-                leadingIcon = {
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = stringResource(R.string.cd_location_search),
-                        tint = tokens.glassTextPrimary.copy(alpha = 0.85f)
+                        tint = tokens.glassTextSecondary,
+                        modifier = Modifier.size(14.dp)
                     )
-                },
-                trailingIcon = {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Tìm thành phố (vd: Cần Thơ, Hà Nội)...",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                                color = tokens.glassTextSecondary.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = tokens.glassTextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            cursorBrush = SolidColor(tokens.accentCyan),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("city_search_input")
+                        )
+                    }
                     if (isSearching) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.6.dp,
                             color = tokens.accentCyan
                         )
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = tokens.accentCyan.copy(alpha = 0.72f),
-                    unfocusedBorderColor = if (tokens.isDark) Color.White.copy(alpha = 0.20f) else Color(0x300B192C),
-                    focusedTextColor = tokens.glassTextPrimary,
-                    unfocusedTextColor = tokens.glassTextPrimary,
-                    focusedContainerColor = tokens.glassPanelTint,
-                    unfocusedContainerColor = tokens.glassPanelTint,
-                    cursorColor = tokens.accentCyan
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp)
-                    .testTag("city_search_input")
-            )
+                }
+            }
 
+            // GPS toggle button (28-32dp tall, 8dp corner)
             if (useGpsLocation) {
                 GlassPrimaryButton(
                     onClick = onRequestGps,
-                    startColor = Color(0xFF10B981),
-                    endColor = Color(0xFF2CE68E),
-                    contentColor = Color(0xFF052316),
-                    borderColor = Color(0xFF86EFAC).copy(alpha = 0.8f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier.testTag("gps_button")
+                    minHeight = 32.dp,
+                    cornerRadius = HudCornerRadius,
+                    startColor = Color(0xFF0E6B47),
+                    endColor = Color(0xFF0A4E34),
+                    contentColor = Color(0xFFA7F3D0),
+                    borderColor = Color(0xFF22C55E).copy(alpha = 0.78f),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .testTag("gps_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MyLocation,
                         contentDescription = stringResource(R.string.cd_use_gps),
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        tint = Color(0xFF4ADE80),
+                        modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "GPS • Bật",
-                        color = Color.White,
+                        color = Color(0xFFDCFCE7),
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
@@ -1184,16 +1212,26 @@ private fun LocationConfigCard(
             } else {
                 GlassSecondaryButton(
                     onClick = onRequestGps,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier.testTag("gps_button")
+                    minHeight = 32.dp,
+                    cornerRadius = HudCornerRadius,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .testTag("gps_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.MyLocation,
                         contentDescription = stringResource(R.string.cd_use_gps),
-                        modifier = Modifier.size(18.dp)
+                        tint = tokens.glassTextSecondary,
+                        modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "GPS", maxLines = 1)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "GPS • Tắt",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -1201,37 +1239,38 @@ private fun LocationConfigCard(
         AnimatedVisibility(visible = searchResults.isNotEmpty()) {
             Column(
                 modifier = Modifier
-                    .padding(top = 10.dp)
+                    .padding(top = 6.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(HudShape)
                     .background(tokens.glassPanelTint)
+                    .border(1.dp, tokens.glassBorderShadow, HudShape)
             ) {
                 searchResults.forEachIndexed { index, city ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelectCity(city) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = city.name,
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                                 color = tokens.glassTextPrimary
                             )
                             if (city.displaySubtitle.isNotBlank()) {
                                 Text(
                                     text = city.displaySubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = tokens.glassTextSecondary
                                 )
                             }
                         }
                         Text(
                             text = "Chọn",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                             color = tokens.accentCyan
                         )
                     }
@@ -1242,34 +1281,341 @@ private fun LocationConfigCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(5.dp))
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(items = cities, key = { it.name }) { city ->
                 val selected = city.name.equals(locationName, ignoreCase = true)
                 GlassPillChip(
                     selected = selected,
                     onClick = { onSelectCity(city) },
-                    cornerRadius = 14.dp,
+                    cornerRadius = HudCornerRadius,
+                    minHeight = 26.dp,
                     selectedAccent = tokens.accentCyan,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(26.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
+                    Text(
+                        text = city.name,
+                        fontSize = 10.5.sp,
+                        maxLines = 1
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = city.name, fontSize = 12.5.sp, maxLines = 1)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WidgetPresetPickerSheet(
+    hudState: HudTelemetryState,
+    hudFonts: HudFonts,
+    selectedPreset: WidgetPresetStyle,
+    pinnedPresets: Set<WidgetPresetStyle>,
+    onSelectPreset: (WidgetPresetStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalHudGlassTokens.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = HudShape,
+        containerColor = if (tokens.isDark) Color(0xFF0E1B2D) else Color(0xFFF3F7FC),
+        contentColor = tokens.glassTextPrimary,
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Chọn widget hiển thị",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.glassTextPrimary
+                    )
+                    Text(
+                        text = "12 kiểu • Đang chọn: ${selectedPreset.displayName}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = tokens.glassTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Đóng",
+                        tint = tokens.glassTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .testTag("widget_picker_grid")
+            ) {
+                items(items = WidgetPresetStyle.entries, key = { it.name }) { preset ->
+                    val isSelected = preset == selectedPreset
+                    val isPinned = preset in pinnedPresets
+                    LiquidGlassSurfaceCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("picker_preset_${preset.name.lowercase(Locale.US)}"),
+                        cornerRadius = HudCornerRadius,
+                        accentColor = if (isSelected) tokens.accentCyan else null,
+                        strongTint = isSelected,
+                        contentPadding = 8.dp,
+                        onClick = { onSelectPreset(preset) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 13.sp
+                                ),
+                                color = tokens.glassTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 4.dp)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Đang chọn",
+                                    tint = tokens.accentCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = widgetPresetSizeOnly(preset) + if (isPinned) " • Đã ghim" else "",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp
+                            ),
+                            color = if (isPinned) tokens.accentGreen else tokens.accentCyan,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2.48f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WidgetPresetLiveCanvas(
+                                state = hudState,
+                                preset = preset,
+                                fonts = hudFonts,
+                                minuteGranularThrottle = true,
+                                modifier = Modifier
+                                    .aspectRatio(widgetPresetAspectRatio(preset), matchHeightConstraintsFirst = true)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AutoShrinkSingleLineText(
+    text: String,
+    maxFontSize: TextUnit,
+    minFontSize: TextUnit,
+    fontWeight: FontWeight,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    var fontSize by remember(text, maxFontSize) { mutableStateOf(maxFontSize) }
+    Text(
+        text = text,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        lineHeight = (fontSize.value + 2f).sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && fontSize.value > minFontSize.value) {
+                val next = (fontSize.value - 0.5f).coerceAtLeast(minFontSize.value)
+                fontSize = next.sp
+            }
+        },
+        modifier = modifier
+    )
+}
+
+/* ============================================================================
+ * Retained legacy Home UI components (hidden from Home per redesign spec;
+ * code preserved intact as requested).
+ * ============================================================================ */
+
+@Suppress("unused")
+@Composable
+private fun RetainedQuickShortcutsRow(
+    onNavigateWeatherDetails: () -> Unit,
+    onNavigateHourly: () -> Unit,
+    onNavigateDaily: () -> Unit,
+    onNavigateSystemMonitor: () -> Unit,
+    onNavigateWidgetGallery: () -> Unit,
+    onNavigateWidgetCustomizer: () -> Unit,
+    onNavigateLocations: () -> Unit,
+    onNavigateSettings: () -> Unit,
+    onNavigateAbout: () -> Unit
+) {
+    val shortcuts = remember(
+        onNavigateWeatherDetails,
+        onNavigateHourly,
+        onNavigateDaily,
+        onNavigateSystemMonitor,
+        onNavigateWidgetGallery,
+        onNavigateWidgetCustomizer,
+        onNavigateLocations,
+        onNavigateSettings,
+        onNavigateAbout
+    ) {
+        listOf(
+            QuickShortcutItem("weather", "Thời tiết chi tiết", Icons.Default.Schedule, onNavigateWeatherDetails),
+            QuickShortcutItem("hourly", "Theo giờ 24h", Icons.Default.Schedule, onNavigateHourly),
+            QuickShortcutItem("daily", "7 ngày", Icons.Default.CalendarMonth, onNavigateDaily),
+            QuickShortcutItem("system", "Phần cứng", Icons.Default.Settings, onNavigateSystemMonitor),
+            QuickShortcutItem("gallery", "Kho Widget", Icons.Default.Widgets, onNavigateWidgetGallery),
+            QuickShortcutItem("customize", "Tùy chỉnh", Icons.Default.Tune, onNavigateWidgetCustomizer),
+            QuickShortcutItem("locations", "Địa điểm", Icons.Default.LocationOn, onNavigateLocations),
+            QuickShortcutItem("settings", "Cài đặt", Icons.Default.Settings, onNavigateSettings),
+            QuickShortcutItem("about", "Giới thiệu", Icons.Outlined.Info, onNavigateAbout)
+        )
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(items = shortcuts, key = { it.id }) { item ->
+            GlassPillChip(selected = false, onClick = item.onClick) {
+                Icon(imageVector = item.icon, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = item.label, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Suppress("unused")
+@Composable
+private fun WeatherEffectSelectorCard(
+    isDay: Boolean,
+    previewOverride: WeatherEffectType?,
+    onSelectEffect: (WeatherEffectType?) -> Unit,
+    onToggleDayNight: (Boolean) -> Unit
+) {
+    val tokens = LocalHudGlassTokens.current
+    val effects = remember { WeatherEffectType.entries.toList() }
+
+    LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, contentPadding = 10.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = "HIỆU ỨNG THỜI TIẾT (10 TRẠNG THÁI)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = tokens.glassTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (previewOverride == null) {
+                        "Đang chạy tự động theo thời tiết thực tế"
+                    } else {
+                        "Đang xem thử (tĩnh): ${previewOverride.displayName}"
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                    color = tokens.glassTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            GlassSecondaryButton(
+                onClick = { onToggleDayNight(!isDay) },
+                accentColor = if (isDay) tokens.accentCyan else tokens.accentBlue,
+                active = true,
+                modifier = Modifier.testTag("day_night_toggle_button")
+            ) {
+                Icon(
+                    imageVector = if (isDay) Icons.Default.WbSunny else Icons.Default.Brightness2,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = if (isDay) "Ngày" else "Đêm", fontSize = 10.sp, maxLines = 1)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item(key = "effect_auto") {
+                GlassPillChip(
+                    selected = previewOverride == null,
+                    onClick = { onSelectEffect(null) },
+                    selectedAccent = tokens.accentGreen,
+                    modifier = Modifier.testTag("weather_chip_auto")
+                ) {
+                    Text(text = "Tự động", fontSize = 10.sp, maxLines = 1)
+                }
+            }
+            items(items = effects, key = { it.name }) { effect ->
+                GlassPillChip(
+                    selected = previewOverride == effect,
+                    onClick = { onSelectEffect(effect) },
+                    selectedAccent = tokens.accentCyan,
+                    modifier = Modifier.testTag("weather_chip_${effect.name.lowercase(Locale.US)}")
+                ) {
+                    Text(text = effect.displayName, fontSize = 10.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Suppress("unused")
 @Composable
 private fun DisplaySettingsCard(
     themeMode: AppThemeMode,
@@ -1282,123 +1628,51 @@ private fun DisplaySettingsCard(
     val tokens = LocalHudGlassTokens.current
     val modes = remember { AppThemeMode.entries.toList() }
 
-    LiquidGlassSurfaceCard(cornerRadius = 24.dp, contentPadding = 16.dp) {
+    LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, contentPadding = 10.dp) {
         Text(
             text = "HIỂN THỊ WIDGET",
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            ),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
             color = tokens.glassTextPrimary
         )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = "Chế độ nền ứng dụng",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            ),
-            color = tokens.glassTextPrimary.copy(alpha = 0.90f)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             modes.forEach { mode ->
-                val selected = themeMode == mode
                 GlassPillChip(
-                    selected = selected,
+                    selected = themeMode == mode,
                     onClick = { onThemeModeChange(mode) },
-                    cornerRadius = 14.dp,
                     selectedAccent = tokens.accentIndigo,
-                    useSolidSelectedFill = false,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier.testTag("home_theme_chip_${mode.name.lowercase(Locale.US)}")
                 ) {
-                    Text(
-                        text = mode.displayName,
-                        color = if (selected) tokens.glassTextPrimary else tokens.glassTextSecondary,
-                        maxLines = 1
-                    )
+                    Text(text = mode.displayName, fontSize = 10.5.sp, maxLines = 1)
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = tokens.glassBorderShadow)
-        Spacer(modifier = Modifier.height(10.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = "Đồng hồ 24 giờ",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = tokens.glassTextPrimary
-                )
-                Text(
-                    text = "Hiển thị định dạng 00:00 – 23:59",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.glassTextSecondary
-                )
-            }
+            Text("Đồng hồ 24 giờ", fontSize = 11.sp, color = tokens.glassTextPrimary)
             Switch(
                 checked = use24Hour,
                 onCheckedChange = onToggle24Hour,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = tokens.accentGreen,
-                    checkedTrackColor = Color(0xFF0E6C6C),
-                    checkedBorderColor = tokens.accentGreen.copy(alpha = 0.55f),
-                    uncheckedThumbColor = tokens.glassTextSecondary,
-                    uncheckedTrackColor = tokens.glassPanelTint
-                ),
+                colors = SwitchDefaults.colors(checkedThumbColor = tokens.accentGreen),
                 modifier = Modifier.testTag("toggle_24h")
             )
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
         HorizontalDivider(color = tokens.glassBorderShadow)
-        Spacer(modifier = Modifier.height(10.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = "Đơn vị độ F (°F)",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = tokens.glassTextPrimary
-                )
-                Text(
-                    text = "Mặc định dùng độ C (°C) cho thời tiết & thiết bị",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.glassTextSecondary
-                )
-            }
+            Text("Đơn vị độ F (°F)", fontSize = 11.sp, color = tokens.glassTextPrimary)
             Switch(
                 checked = useFahrenheit,
                 onCheckedChange = onToggleFahrenheit,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = tokens.accentOrange,
-                    uncheckedThumbColor = tokens.glassTextSecondary,
-                    uncheckedTrackColor = tokens.glassPanelTint
-                ),
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = tokens.accentOrange),
                 modifier = Modifier.testTag("toggle_fahrenheit")
             )
         }

@@ -70,6 +70,7 @@ import com.example.ui.components.GlassCircleIconButton
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
 import com.example.ui.components.WmoWeatherIcon
+import com.example.ui.theme.HudCornerRadius
 import com.example.ui.theme.LocalHudGlassTokens
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -97,7 +98,7 @@ fun WeatherDetailsScreen(
     ) {
         item(key = "weather_hero") {
             LiquidGlassSurfaceCard(
-                cornerRadius = 26.dp,
+                cornerRadius = HudCornerRadius,
                 accentColor = tokens.accentCyan,
                 contentPadding = 18.dp
             ) {
@@ -342,7 +343,7 @@ fun WeatherDetailsScreen(
         if (next12Hours.isNotEmpty()) {
             item(key = "next_12h") {
                 LiquidGlassSurfaceCard(
-                    cornerRadius = 24.dp,
+                    cornerRadius = HudCornerRadius,
                     contentPadding = 16.dp
                 ) {
                     Row(
@@ -455,7 +456,7 @@ fun HourlyForecastScreen(
             }
 
             items(items = hours, key = { it.isoTime }) { pt ->
-                LiquidGlassSurfaceCard(cornerRadius = 18.dp, contentPadding = 12.dp) {
+                LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, contentPadding = 12.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -555,7 +556,7 @@ private fun DailyForecastCard(
     windSpeedFormatted: String
 ) {
     val tokens = LocalHudGlassTokens.current
-    LiquidGlassSurfaceCard(cornerRadius = 20.dp, contentPadding = 14.dp, accentColor = tokens.accentBlue) {
+    LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, contentPadding = 14.dp, accentColor = tokens.accentBlue) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -641,7 +642,7 @@ private fun HourlyCompactChip(point: HourlyForecastPoint, useFahrenheit: Boolean
     val tokens = LocalHudGlassTokens.current
     LiquidGlassSurfaceCard(
         modifier = Modifier.width(66.dp),
-        cornerRadius = 18.dp,
+        cornerRadius = HudCornerRadius,
         contentPadding = 10.dp
     ) {
         Column(
@@ -752,7 +753,7 @@ private fun WeatherDetailTile(
     val tokens = LocalHudGlassTokens.current
     LiquidGlassSurfaceCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
+        cornerRadius = HudCornerRadius,
         accentColor = accent,
         strongTint = true,
         contentPadding = 14.dp
@@ -818,7 +819,7 @@ private fun SunTimesTile(
     val tokens = LocalHudGlassTokens.current
     LiquidGlassSurfaceCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
+        cornerRadius = HudCornerRadius,
         accentColor = accent,
         strongTint = true,
         contentPadding = 14.dp
@@ -917,10 +918,10 @@ fun DataSourceBadge(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(HudCornerRadius))
             .drawWithCache {
                 val strokePx = 1.dp.toPx()
-                val cr = size.height * 0.5f
+                val cr = HudCornerRadius.toPx()
                 onDrawBehind {
                     drawRoundRect(
                         color = tokens.glassPanelTint,

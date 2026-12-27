@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,8 +71,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ClockStyle
 import com.example.model.HudTelemetryState
@@ -79,10 +85,13 @@ import com.example.ui.components.GlassPillChip
 import com.example.ui.components.GlassPrimaryButton
 import com.example.ui.components.GlassSecondaryButton
 import com.example.ui.components.LiquidGlassSurfaceCard
+import com.example.ui.components.WidgetPresetLiveCanvas
+import com.example.ui.components.widgetPresetAspectRatio
+import com.example.ui.components.widgetPresetSizeOnly
+import com.example.ui.theme.HudCornerRadius
 import com.example.ui.theme.LocalHudGlassTokens
 import com.example.weather.HtcWeatherAssets
 import com.example.widget.HudFonts
-import com.example.widget.PresetWidgetRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -117,112 +126,129 @@ fun WidgetGalleryScreen(
         }
     }
 
-    Column(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .widthIn(max = 860.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .testTag("widget_library_grid"),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(
-                    text = "Thư viện Widget",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.glassTextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${WidgetPresetStyle.entries.size} phong cách Liquid Glass & HTC có thể ghim và kéo giãn",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.glassTextSecondary
-                )
-            }
-            GlassSecondaryButton(
-                onClick = onOpenCustomizer,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier.testTag("gallery_open_customizer")
+        item(key = "library_header", span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Tùy chỉnh")
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Thư viện Widget",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = tokens.glassTextPrimary
+                    )
+                    Text(
+                        text = "${WidgetPresetStyle.entries.size} kiểu Liquid Glass & HTC có thể ghim",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        color = tokens.glassTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                GlassSecondaryButton(
+                    onClick = onOpenCustomizer,
+                    minHeight = 28.dp,
+                    cornerRadius = HudCornerRadius,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .testTag("gallery_open_customizer")
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tùy chỉnh", fontSize = 10.5.sp, maxLines = 1)
+                }
             }
         }
 
-        WidgetPresetStyle.entries.forEach { preset ->
-            LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(
-                            text = preset.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.glassTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = preset.sizeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tokens.accentCyan
-                        )
-                    }
-                    GlassPrimaryButton(
-                        onClick = { onPinWidgetStyle(preset) },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        modifier = Modifier.testTag("pin_preset_${preset.name.lowercase()}")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.AddToHomeScreen,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ghim")
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
+        items(items = WidgetPresetStyle.entries, key = { it.name }) { preset ->
+            LiquidGlassSurfaceCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("gallery_card_${preset.name.lowercase()}"),
+                cornerRadius = HudCornerRadius,
+                accentColor = tokens.accentCyan,
+                contentPadding = 8.dp
+            ) {
+                // Name (max 2 lines, consistent height so row heights match)
                 Text(
-                    text = preset.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.glassTextSecondary
+                    text = preset.displayName,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 14.sp
+                    ),
+                    color = tokens.glassTextPrimary,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                WidgetPresetLiveCanvas(
-                    state = hudState,
-                    preset = preset,
-                    fonts = fonts,
-                    onTapClock = onOpenClock,
-                    onTapWeather = onOpenWeatherApp,
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = widgetPresetSizeOnly(preset),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp
+                    ),
+                    color = tokens.accentCyan,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                // Equal-height preview slot preserving each preset's real aspect ratio
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(
-                            if (preset == WidgetPresetStyle.COMBO_5X2 ||
-                                preset == WidgetPresetStyle.HEX_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.CAPSULE_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.SPLIT_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.S_CURVE_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.RING_GRID_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.BEVEL_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.CIRCUIT_ARCH_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.TRIPLE_ORB_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.BENTO_GLASS_5X2 ||
-                                preset == WidgetPresetStyle.PANEL_PILL_GLASS_5X2
-                            ) {
-                                2.48f
-                            } else {
-                                2.08f
-                            }
+                        .aspectRatio(2.48f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    WidgetPresetLiveCanvas(
+                        state = hudState,
+                        preset = preset,
+                        fonts = fonts,
+                        onTapClock = onOpenClock,
+                        onTapWeather = onOpenWeatherApp,
+                        minuteGranularThrottle = true,
+                        modifier = Modifier.aspectRatio(
+                            ratio = widgetPresetAspectRatio(preset),
+                            matchHeightConstraintsFirst = true
                         )
-                )
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                GlassPrimaryButton(
+                    onClick = { onPinWidgetStyle(preset) },
+                    minHeight = 28.dp,
+                    cornerRadius = HudCornerRadius,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .testTag("pin_preset_${preset.name.lowercase()}")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.AddToHomeScreen,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Ghim", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
         }
     }
@@ -310,7 +336,7 @@ fun WidgetCustomizeScreen(
         )
 
         // Live Preview Switcher
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -355,7 +381,7 @@ fun WidgetCustomizeScreen(
         }
 
         // Clock Style Selection
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             Text(
                 text = "Kiểu đồng hồ",
                 style = MaterialTheme.typography.titleMedium,
@@ -382,7 +408,7 @@ fun WidgetCustomizeScreen(
         }
 
         // Colors & Glass Sliders
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentPurple) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentPurple) {
             Text(
                 text = "Màu nhấn & Màu nền kính",
                 style = MaterialTheme.typography.titleMedium,
@@ -451,7 +477,7 @@ fun WidgetCustomizeScreen(
         }
 
         // KÍCH THƯỚC & GÓC (0 dp - 48 dp, continuous Slider, - / + 1 dp, Đặt lại)
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentCyan) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentCyan) {
             WidgetCornerRadiusControl(
                 cornerRadiusDp = previewCornerDp,
                 onCornerRadiusPreview = { dp -> previewCornerDp = dp },
@@ -468,7 +494,7 @@ fun WidgetCustomizeScreen(
         }
 
         // Visibility Toggles
-        LiquidGlassSurfaceCard(cornerRadius = 24.dp, accentColor = tokens.accentGreen) {
+        LiquidGlassSurfaceCard(cornerRadius = HudCornerRadius, accentColor = tokens.accentGreen) {
             Text(
                 text = "Hiển thị / Ẩn thành phần",
                 style = MaterialTheme.typography.titleMedium,
@@ -537,155 +563,6 @@ private fun glassSwitchColors() = SwitchDefaults.colors(
     uncheckedBorderColor = LocalHudGlassTokens.current.glassBorderHighlight.copy(alpha = 0.28f)
 )
 
-@Composable
-private fun WidgetPresetLiveCanvas(
-    state: HudTelemetryState,
-    preset: WidgetPresetStyle,
-    fonts: HudFonts,
-    onTapClock: (() -> Unit)? = null,
-    onTapWeather: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val tapModifier = if (onTapClock != null || onTapWeather != null) {
-        Modifier.pointerInput(preset, state.customization.showWeatherSection, onTapClock, onTapWeather) {
-            detectTapGestures { offset ->
-                val normX = offset.x / size.width.toFloat().coerceAtLeast(1f)
-                val normY = offset.y / size.height.toFloat().coerceAtLeast(1f)
-                when (preset) {
-                    WidgetPresetStyle.COMBO_5X2,
-                    WidgetPresetStyle.HEX_GLASS_5X2,
-                    WidgetPresetStyle.CAPSULE_GLASS_5X2 -> {
-                        if (normX <= 0.48f && normY <= 0.62f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.48f && normY <= 0.62f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.SPLIT_GLASS_5X2 -> {
-                        if (normX in 0.30f..0.68f && normY <= 0.80f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.68f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.S_CURVE_GLASS_5X2 -> {
-                        if (normX <= 0.46f && normY <= 0.64f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.46f && normY in 0.16f..0.64f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.RING_GRID_GLASS_5X2 -> {
-                        if (normX <= 0.41f) {
-                            onTapClock?.invoke()
-                        } else if (normX in 0.41f..0.62f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.BEVEL_GLASS_5X2 -> {
-                        if (normX <= 0.48f && normY <= 0.68f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.48f && normY <= 0.68f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.CIRCUIT_ARCH_GLASS_5X2 -> {
-                        if (normX <= 0.42f) {
-                            onTapClock?.invoke()
-                        } else if (normX in 0.42f..0.67f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.TRIPLE_ORB_GLASS_5X2 -> {
-                        if (normX <= 0.33f) {
-                            onTapClock?.invoke()
-                        } else if (normX in 0.33f..0.67f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.BENTO_GLASS_5X2 -> {
-                        if (normX <= 0.45f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.45f && normY <= 0.48f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.PANEL_PILL_GLASS_5X2 -> {
-                        if (normX <= 0.44f && normY <= 0.68f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.44f && normY <= 0.48f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                    WidgetPresetStyle.HTC_FLIP -> {
-                        if (normX <= 0.50f && normY <= 0.66f) {
-                            onTapClock?.invoke()
-                        } else if (normX > 0.50f && state.customization.showWeatherSection) {
-                            onTapWeather?.invoke()
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
-
-    val tokens = LocalHudGlassTokens.current
-    val spriteEpoch by HtcWeatherAssets.spriteReadyEpoch.collectAsStateWithLifecycle()
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .drawWithCache {
-                val cr = 18.dp.toPx()
-                val strokePx = 1.dp.toPx()
-                val inset = strokePx * 0.5f
-                val bgBrush = Brush.linearGradient(
-                    colors = if (tokens.isDark) {
-                        listOf(Color(0xFF0A1828), Color(0xFF14273E), Color(0xFF0A1526))
-                    } else {
-                        listOf(Color(0xFF162436), Color(0xFF233852), Color(0xFF101C2B))
-                    }
-                )
-                val rimBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.06f),
-                        tokens.accentCyan.copy(alpha = 0.22f)
-                    )
-                )
-                val borderSize = Size((size.width - strokePx).coerceAtLeast(1f), (size.height - strokePx).coerceAtLeast(1f))
-                onDrawBehind {
-                    drawRoundRect(brush = bgBrush, cornerRadius = CornerRadius(cr, cr))
-                    drawRoundRect(
-                        brush = rimBrush,
-                        topLeft = Offset(inset, inset),
-                        size = borderSize,
-                        cornerRadius = CornerRadius((cr - inset).coerceAtLeast(0f), (cr - inset).coerceAtLeast(0f)),
-                        style = Stroke(width = strokePx)
-                    )
-                }
-            }
-            .then(tapModifier)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val readyEpoch = spriteEpoch
-            if (readyEpoch >= 0) {
-                drawIntoCanvas { canvas ->
-                    PresetWidgetRenderer.drawPreset(
-                        canvas = canvas.nativeCanvas,
-                        width = size.width,
-                        height = size.height,
-                        state = state,
-                        preset = preset,
-                        fonts = fonts,
-                        animTimeSec = 0f
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ToggleSwitchRow(
